@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isCivil, ordinal } from "./calendar";
+import { reviewStart, validDateWindow, workingDate } from "./approximate-date";
 import { ticks } from "./quantity";
 
 export const date = z
@@ -15,6 +16,22 @@ export const amount = z
     "Enter a nonnegative decimal with up to 8 decimal places.",
   );
 const note = z.string().max(300);
+const dateWindow = z
+  .strictObject({
+    kind: z.enum(["gregorian", "hijri", "month", "year", "range"]),
+    from: date,
+    to: date,
+    preferred: date.optional(),
+    hijri: z
+      .strictObject({
+        year: z.number().int().min(1200).max(1700),
+        month: z.number().int().min(1).max(12),
+        day: z.number().int().min(1).max(30),
+        offset: z.number().int().min(-2).max(2),
+      })
+      .optional(),
+  })
+  .refine(validDateWindow, "Enter a valid date or date window.");
 export const unit = z.enum(["EUR", "USD", "gold", "silver"]);
 const poolUnit = z.enum(["EUR", "gold", "silver"]);
 export const benchmark = z.enum(["gold", "silver", "lower"]);
@@ -154,7 +171,84 @@ const payment = z.strictObject({
   value: range,
   confirmed: z.boolean(),
   approximate: z.boolean().optional(),
+  when: dateWindow.optional(),
   note,
+});
+
+const finiteRange = range.refine(
+  (value) => value.max !== null,
+  "Enter both amounts.",
+);
+export const methods = ["none", "linear", "stable", "events", "flows"] as const;
+export const flowKinds = [
+  "monthly-savings",
+  "monthly-income",
+  "gift",
+  "inheritance",
+  "sale",
+  "expense",
+  "valuation-rise",
+  "valuation-fall",
+  "transfer",
+  "eligible-purchase",
+  "independent",
+] as const;
+const amountChoice = z.enum(["low", "central", "high"]);
+const dateChoice = z.enum(["early", "central", "late"]);
+const scenario = z.strictObject({
+  start: dateChoice,
+  events: dateChoice,
+  interruptions: dateChoice,
+  wealth: amountChoice,
+  prices: amountChoice,
+  payments: z.enum(["recorded", "earliest", "latest"]),
+  paymentAmount: amountChoice,
+  method: z.enum(methods).optional(),
+  valuation: z.enum(["regular", "monthly"]).optional(),
+});
+const assistance = z.strictObject({
+  method: z.enum(methods),
+  useProposals: z.boolean(),
+  memories: z
+    .array(
+      z.strictObject({
+        id,
+        when: dateWindow,
+        kind: z.enum(["exact", "estimate", "range"]),
+        value: finiteRange,
+        note,
+      }),
+    )
+    .max(250),
+  limits: z
+    .array(
+      z.strictObject({ id, from: date, to: date, value: finiteRange, note }),
+    )
+    .max(250),
+  events: z
+    .array(
+      z.strictObject({
+        id,
+        when: dateWindow,
+        through: date.optional(),
+        kind: z.enum(flowKinds),
+        value: finiteRange,
+        savingsRate: z.number().int().min(0).max(100).optional(),
+        note,
+      }),
+    )
+    .max(250),
+  reviews: z
+    .array(
+      z.strictObject({
+        date,
+        decision: z.enum(["accepted", "rejected", "edited"]),
+        value: finiteRange.optional(),
+      }),
+    )
+    .max(250),
+  coverage: z.strictObject({ from: date, to: date }).optional(),
+  custom: scenario.optional(),
 });
 
 const annualRow = z.strictObject({
@@ -173,11 +267,16 @@ const interruption = z.strictObject({
   from: date,
   resumed: date.optional(),
   belowThrough: date.optional(),
+  drop: dateWindow.optional(),
+  recovery: dateWindow.optional(),
 });
 const annual = z.strictObject({
   started: z.boolean(),
   schedule: z.enum(["estimate", "known"]),
   yearOnly: z.boolean().optional(),
+  start: dateWindow.optional(),
+  reviewPeriod: z.strictObject({ from: date, to: date }).optional(),
+  assistance: assistance.optional(),
   paymentsThrough: date.optional(),
   rows: z.array(annualRow).max(250),
   interruptions: z.array(interruption).max(100),
@@ -216,6 +315,8 @@ const saveShape = z.strictObject({
 export type Save = z.infer<typeof saveShape>;
 export type Annual = z.infer<typeof annual>;
 export type AnnualRow = z.infer<typeof annualRow>;
+export type Assistance = z.infer<typeof assistance>;
+export type ScenarioChoices = z.infer<typeof scenario>;
 export type RowKey =
   | "pools"
   | "observations"
@@ -245,7 +346,81 @@ export const saveSchema = saveShape.superRefine((model, ctx) => {
     problem(["policy", "offsets"], "Calendar offsets must be unique.");
   }
   if (model.annual) {
-    if (model.annual.paymentsThrough && model.annual.paymentsThrough < to)
+    const annualPlan = model.annual;
+    const scope = annualPlan.reviewPeriod ?? model.period;
+    if (
+      scope.from > scope.to ||
+      ordinal(scope.to) - ordinal(scope.from) > 24_000
+    )
+      problem(
+        ["annual", "reviewPeriod"],
+        "Enter an ordered annual review period of at most 24,001 days.",
+      );
+    if (
+      annualPlan.start &&
+      (annualPlan.start.from > scope.to ||
+        scope.from !==
+          (annualPlan.schedule === "known"
+            ? annualPlan.start.from
+            : reviewStart(annualPlan.start, scope.to)))
+    ) {
+      problem(
+        ["annual", "start"],
+        "The working start must match the saved review period.",
+      );
+    }
+    const help = annualPlan.assistance;
+    if (help) {
+      const unique = (values: string[]) =>
+        new Set(values).size === values.length;
+      if (
+        ![help.memories, help.limits, help.events].every((rows) =>
+          unique(rows.map((row) => row.id)),
+        ) ||
+        !unique(help.reviews.map((row) => row.date))
+      )
+        problem(["annual", "assistance"], "Duplicate reconstruction records.");
+      help.memories.forEach((row, i) => {
+        if (
+          row.kind !== "range" &&
+          ticks(row.value.min) !== ticks(row.value.max!)
+        )
+          problem(
+            ["annual", "assistance", "memories", i],
+            "Enter one amount for an exact or remembered balance.",
+          );
+      });
+      if (
+        help.limits.some((row) => row.from > row.to) ||
+        (help.coverage && help.coverage.from > help.coverage.to)
+      )
+        problem(
+          ["annual", "assistance"],
+          "Enter ordered reconstruction periods.",
+        );
+      help.events.forEach((row, i) => {
+        const monthly =
+          row.kind === "monthly-savings" || row.kind === "monthly-income";
+        if (
+          (monthly && (!row.through || row.through < row.when.to)) ||
+          (!monthly && row.through) ||
+          (row.kind === "monthly-income") !== (row.savingsRate !== undefined)
+        ) {
+          problem(
+            ["annual", "assistance", "events", i],
+            "Monthly records need an end date. Gross income also needs the percentage saved.",
+          );
+        }
+      });
+      help.reviews.forEach((row, i) => {
+        if ((row.decision === "edited") !== Boolean(row.value))
+          problem(
+            ["annual", "assistance", "reviews", i],
+            "An edited proposal needs a saved amount or range.",
+          );
+      });
+    }
+    if (model.annual.paymentsThrough && model.annual.paymentsThrough < scope.to)
       problem(
         ["annual", "paymentsThrough"],
         "The payment cutoff must be on or after the review date.",
@@ -283,6 +458,14 @@ export const saveSchema = saveShape.superRefine((model, ctx) => {
         problem(
           ["annual", "interruptions", index],
           "Enter ordered, non-overlapping interruptions.",
+        );
+      if (
+        (row.drop && row.from !== workingDate(row.drop)) ||
+        (row.recovery && row.resumed !== workingDate(row.recovery))
+      )
+        problem(
+          ["annual", "interruptions", index],
+          "Working dates must match the saved interruption windows.",
         );
       previousEnd = row.resumed ?? "9999";
     }
@@ -351,6 +534,11 @@ export const saveSchema = saveShape.superRefine((model, ctx) => {
     }
   });
   model.payments.forEach((row, i) => {
+    if (row.when && (row.when.from !== row.from || row.when.to !== row.to))
+      problem(
+        ["payments", i, "when"],
+        "Payment dates must match the saved date window.",
+      );
     if ((row.from === undefined) !== (row.to === undefined))
       problem(
         ["payments", i],

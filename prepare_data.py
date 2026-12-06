@@ -125,6 +125,18 @@ def read(path):
     return result
 
 
+def compare_previous(previous, result):
+    old = {day: Decimal(value) for day, value in previous["observations"]}
+    new = {day: Decimal(value) for day, value in result["observations"]}
+    missing = old.keys() - new.keys()
+    revisions = [day for day in old.keys() & new.keys() if old[day] != new[day]]
+    removed_closures = set(previous["closures"]) - set(result["closures"])
+    if missing or revisions or removed_closures:
+        raise ValueError(f"ECB historical changes need review: missing {sorted(missing)[:5]}, "
+                         f"revised {sorted(revisions)[:5]}, closure changes {sorted(removed_closures)[:5]}")
+    return bool(new.keys() - old.keys() or set(result["closures"]) - set(previous["closures"]))
+
+
 def refresh(path=PATH, download=None, today=None):
     if download is None:
         def download():
@@ -139,11 +151,7 @@ def refresh(path=PATH, download=None, today=None):
     result = parse(raw, (today or date.today()).isoformat())
     if path.exists():
         previous = read(path)
-        if result["metadata"]["last"] < previous["metadata"]["last"]:
-            raise ValueError("Download would shorten historical coverage")
-        if not {row[0] for row in previous["observations"]}.issubset(row[0] for row in result["observations"]):
-            raise ValueError("Download would remove historical observations")
-        if result["metadata"]["version"] == previous["metadata"]["version"]:
+        if not compare_previous(previous, result):
             return previous
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as handle:

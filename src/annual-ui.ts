@@ -1,11 +1,24 @@
 import { annualDates, estimateAnnual, newAnnualRow } from "./annual";
+import {
+  annualForm as form,
+  dateHelp,
+  dateText,
+  formValue as value,
+} from "./annual-input";
+import {
+  dateWindowText,
+  parseDateWindow,
+  reviewStart,
+  workingDate,
+} from "./approximate-date";
+import { comparisonPanel, reconstructionPanel } from "./assistant-ui";
 import { displayHijri, ordinal } from "./calendar";
-import { bundled } from "./dataset";
 import { button, el, field, link, select, toggle, valueInput } from "./dom";
-import type { MetalDataset } from "./market";
+import type { FxDataset, MetalDataset } from "./market";
 import { COST_SCALE, displayAmount, exactPlaces, SCALE } from "./quantity";
 import type { AnnualRow, Payment, Save } from "./schema";
-import { localDate, validationMessage } from "./storage";
+import { localDate } from "./storage";
+import type { Comparison } from "./scenarios";
 
 type View = {
   model: Save;
@@ -17,6 +30,11 @@ type View = {
   prices: HTMLElement;
   detailedPayments: HTMLElement;
   metals?: MetalDataset;
+  fx: FxDataset;
+  comparison?: Comparison;
+  comparing?: boolean;
+  comparisonFailed?: boolean;
+  retryComparison: () => void;
 };
 
 const MISSED_YEARS =
@@ -29,35 +47,6 @@ const headings = [
   "Your missed Zakat",
 ];
 
-function form(
-  label: string,
-  children: HTMLElement[],
-  submit: string,
-  apply: (data: FormData) => void,
-) {
-  const alert = el("p", { class: "error", role: "alert" });
-  const node = el(
-    "form",
-    { class: "editor", "aria-label": label },
-    ...children,
-    alert,
-    el("button", { type: "submit", class: "primary" }, submit),
-  );
-  node.addEventListener("submit", (event) => {
-    event.preventDefault();
-    try {
-      apply(new FormData(node));
-    } catch (issue) {
-      alert.textContent = validationMessage(issue);
-    }
-  });
-  return node;
-}
-
-function value(data: FormData, key: string) {
-  return String(data.get(key) ?? "").trim();
-}
-
 function dateInput(name: string, initial = "", required = false) {
   const input = valueInput(name, initial, "date", required);
   input.max = localDate();
@@ -67,17 +56,17 @@ function dateInput(name: string, initial = "", required = false) {
 function period(view: View) {
   const { model, save } = view;
   const plan = model.annual!;
-  const start = valueInput(
+  const start = dateText(
     "from",
-    plan.started
-      ? plan.yearOnly
-        ? model.period.from.slice(0, 4)
-        : model.period.from
-      : "",
-    "text",
+    plan.start
+      ? dateWindowText(plan.start)
+      : plan.started
+        ? plan.yearOnly
+          ? model.period.from.slice(0, 4)
+          : model.period.from
+        : "",
     true,
   );
-  start.placeholder = "2019 or 2019-06-15";
   return form(
     "Historical period",
     [
@@ -86,6 +75,10 @@ function period(view: View) {
         { class: "fields two" },
         field("First date or year", start),
         field("Review through", dateInput("to", model.period.to, true)),
+        field(
+          "Preferred first date (optional)",
+          dateInput("preferred", plan.start?.preferred ?? ""),
+        ),
       ),
       field(
         "Assessment dates",
@@ -97,17 +90,27 @@ function period(view: View) {
       el(
         "p",
         { class: "muted" },
-        "For an estimate, start when your savings probably first reached Nisab, the minimum wealth threshold. A year alone starts the estimate on January 1. If you know your due dates, enter the first year you want to review.",
+        "Start when your savings probably first reached Nisab. " +
+          dateHelp +
+          " The middle of an approximate period is the working date unless you choose another. If you know the due dates, enter the first period you want to review.",
       ),
     ],
     "Continue to savings",
     (data) => {
       const first = value(data, "from");
-      const yearOnly = /^\d{4}$/.test(first);
-      const from = yearOnly ? first + "-01-01" : first;
       const to = value(data, "to");
       const schedule =
         value(data, "schedule") === "known" ? "known" : "estimate";
+      const start = parseDateWindow(
+        first,
+        value(data, "preferred"),
+        model.policy.offsets[0],
+      );
+      if (start.from > to || (start.preferred && start.preferred > to))
+        throw new Error(
+          "The first date or preferred date must be on or before the review date.",
+        );
+      const from = schedule === "known" ? start.from : reviewStart(start, to);
       const periodChanged =
         from !== model.period.from || to !== model.period.to;
       const paymentsThrough =
@@ -126,7 +129,8 @@ function period(view: View) {
             ...plan,
             started: true,
             schedule,
-            yearOnly,
+            yearOnly: undefined,
+            start,
             paymentsThrough,
           },
         },
@@ -191,6 +195,20 @@ function balances(view: View, section: HTMLElement) {
         "p",
         { class: "callout" },
         "There are no assessment dates on the current schedule. Add the date your savings recovered if a drop interrupted the Hawl.",
+      ),
+    );
+  if (!known && plan.start && plan.start.from !== plan.start.to)
+    section.append(
+      el(
+        "p",
+        { class: "callout" },
+        "Working first date · " +
+          model.period.from +
+          ". Other dates in " +
+          plan.start.from +
+          " through " +
+          plan.start.to +
+          " are evaluated in the comparison.",
       ),
     );
   for (const date of dates) {
@@ -294,6 +312,7 @@ function balances(view: View, section: HTMLElement) {
         ),
       ),
     );
+  section.append(reconstructionPanel(model, save));
   if (!known) section.append(interruptions(view));
 }
 
@@ -418,9 +437,10 @@ function interruptions({ model, save }: View) {
       el(
         "p",
         {},
-        row.from +
+        (row.drop ? dateWindowText(row.drop) : row.from) +
           (row.resumed
-            ? " to " + row.resumed
+            ? " to " +
+              (row.recovery ? dateWindowText(row.recovery) : row.resumed)
             : row.belowThrough
               ? " · below Nisab through " + row.belowThrough
               : " · recovery date unknown"),
@@ -449,9 +469,15 @@ function interruptions({ model, save }: View) {
         el(
           "div",
           { class: "fields two" },
-          field("Fell below Nisab", dateInput("from", "", true)),
-          field("Reached Nisab again (if known)", dateInput("resumed")),
+          field("Fell below Nisab", dateText("from", "", true)),
+          field("Reached Nisab again (if known)", dateText("resumed")),
+          field("Preferred drop date (optional)", dateInput("preferredDrop")),
+          field(
+            "Preferred recovery date (optional)",
+            dateInput("preferredRecovery"),
+          ),
         ),
+        el("p", { class: "muted" }, dateHelp),
         toggle(
           "below",
           "Savings stayed below Nisab through " + model.period.to,
@@ -460,24 +486,37 @@ function interruptions({ model, save }: View) {
       ],
       "Add interruption",
       (data) => {
-        const from = value(data, "from");
-        const resumed = value(data, "resumed") || undefined;
+        const drop = parseDateWindow(
+          value(data, "from"),
+          value(data, "preferredDrop"),
+          model.policy.offsets[0],
+        );
+        const resumedInput = value(data, "resumed");
+        const recovery = resumedInput
+          ? parseDateWindow(
+              resumedInput,
+              value(data, "preferredRecovery"),
+              model.policy.offsets[0],
+            )
+          : undefined;
+        const from = workingDate(drop);
+        const resumed = recovery ? workingDate(recovery) : undefined;
         const belowThrough = data.has("below") ? model.period.to : undefined;
         if (resumed && belowThrough)
           throw new Error(
             "Choose a recovery date or confirm savings stayed below Nisab.",
           );
         if (
-          from < model.period.from ||
-          from > model.period.to ||
-          (resumed && resumed > model.period.to)
+          drop.from < (plan.start?.from ?? model.period.from) ||
+          drop.to > model.period.to ||
+          (recovery && recovery.to > model.period.to)
         )
           throw new Error(
             "Enter interruption dates within this review period.",
           );
         const interruptions = [
           ...plan.interruptions,
-          { from, resumed, belowThrough },
+          { from, resumed, belowThrough, drop, recovery },
         ].sort((a, b) => a.from.localeCompare(b.from));
         save(
           { ...model, annual: { ...plan, interruptions } },
@@ -496,7 +535,7 @@ function paymentForm({ model, save }: View) {
     ["", "Unknown"],
     ...dates.map((date) => [date, date] as const),
   ]);
-  const paidOn = dateInput("paid");
+  const paidOn = dateText("paid");
   return form(
     "Record a past payment",
     [
@@ -505,11 +544,24 @@ function paymentForm({ model, save }: View) {
         { class: "fields two" },
         field("Assessment this payment covered", dueSelect),
         field("Date paid (if known)", paidOn),
-        field("Amount paid (EUR)", valueInput("paymentMin", "", "text", true)),
+        field("Preferred payment date (optional)", dateInput("preferred")),
+        field(
+          "Payment kind",
+          select("kind", "zakat", [
+            ["zakat", "Zakat or possible Zakat"],
+            ["charity", "Voluntary charity"],
+          ]),
+        ),
+        field("Amount paid (EUR)", valueInput("paymentMin", "")),
         field(
           "Upper estimate (if using a range)",
           valueInput("paymentMax", ""),
         ),
+      ),
+      el(
+        "p",
+        { class: "muted" },
+        dateHelp + " You can leave the date or amount blank.",
       ),
       toggle("approximate", "The payment amount is approximate", false),
       toggle(
@@ -520,27 +572,38 @@ function paymentForm({ model, save }: View) {
     ],
     "Record payment",
     (data) => {
-      const due = value(data, "due") || undefined;
-      const paid = value(data, "paid") || undefined;
-      const known = data.has("confirmed") && Boolean(due);
-      if (known && paid && paid < due!)
+      const charity = value(data, "kind") === "charity";
+      const due = charity ? undefined : value(data, "due") || undefined;
+      const raw = value(data, "paid");
+      const when = raw
+        ? parseDateWindow(
+            raw,
+            value(data, "preferred"),
+            model.policy.offsets[0],
+          )
+        : undefined;
+      const known = data.has("confirmed") && Boolean(due) && !charity;
+      if (known && when && when.to < due!)
         throw new Error(
           "Use detailed payment allocation for an advance payment.",
         );
-      const first = paid ?? (known ? due : undefined);
+      const first = when?.from ?? (known ? due : undefined);
       const last =
-        paid ?? (known ? (plan.paymentsThrough ?? model.period.to) : undefined);
-      const min = value(data, "paymentMin");
-      const max = value(data, "paymentMax") || min;
+        when?.to ??
+        (known ? (plan.paymentsThrough ?? model.period.to) : undefined);
+      const lower = value(data, "paymentMin");
+      const min = lower || "0";
+      const max = value(data, "paymentMax") || lower || null;
       const payment: Payment = {
         id: crypto.randomUUID(),
         poolId: model.pools[0].id,
         unit: "EUR",
         due,
-        kind: known ? "zakat" : "unallocated",
+        kind: charity ? "charity" : known ? "zakat" : "unallocated",
         confirmed: known,
         from: first,
         to: last,
+        when,
         approximate: data.has("approximate") || min !== max,
         value: { min, max },
         note: "",
@@ -613,8 +676,32 @@ function nisabValue(low: bigint, high: bigint) {
 }
 
 function results(view: View, section: HTMLElement) {
-  const report = estimateAnnual(view.model, bundled, view.metals);
+  if (view.comparisonFailed) {
+    section.append(
+      el("p", {}, "The comparison did not finish."),
+      button("Retry comparison", view.retryComparison),
+    );
+    return;
+  }
+  if (view.comparing && !view.comparison) {
+    section.append(el("p", { role: "status" }, "Evaluating annual scenarios…"));
+    return;
+  }
+  const report =
+    view.comparison?.central.report ??
+    estimateAnnual(view.model, view.fx, view.metals);
+  const lower = view.comparison?.lower?.report.total;
+  const higher = view.comparison?.higher?.report.total;
+  const estimateRange = view.comparison
+    ? lower !== undefined && higher !== undefined && lower !== higher
+      ? [lower, higher]
+      : undefined
+    : report.range;
   const plan = view.model.annual!;
+  const showOutstanding = (value: bigint) =>
+    report.status === "exact"
+      ? eur(value, COST_SCALE, false, true)
+      : eur(value + COST_SCALE / 200n);
   const resultLabel = {
     exact: "Outstanding Zakat for your confirmed dates",
     estimate: "Estimated outstanding Zakat",
@@ -629,7 +716,7 @@ function results(view: View, section: HTMLElement) {
       { class: "section-heading" },
       el(
         "h3",
-        { class: "result-state", "data-state": report.status },
+        { class: "result-state", "data-state": report.status, tabindex: "-1" },
         resultLabel,
       ),
       report.total !== undefined
@@ -638,12 +725,8 @@ function results(view: View, section: HTMLElement) {
     ),
     report.total === undefined
       ? null
-      : el(
-          "p",
-          { class: "total" },
-          eur(report.total, COST_SCALE, false, report.status === "exact"),
-        ),
-    report.range
+      : el("p", { class: "total" }, showOutstanding(report.total)),
+    estimateRange
       ? el(
           "div",
           { class: "estimate-range" },
@@ -651,14 +734,14 @@ function results(view: View, section: HTMLElement) {
             "strong",
             {},
             "Estimated scenarios · " +
-              eur(report.range[0]) +
+              eur(estimateRange[0] + COST_SCALE / 200n) +
               " to " +
-              eur(report.range[1], COST_SCALE, true),
+              eur(estimateRange[1] + COST_SCALE / 200n),
           ),
           el(
             "p",
             { class: "muted" },
-            "The scenarios use the savings and payment ranges you supplied. The higher scenario is available as optional precaution. Your actual obligation depends on what happened.",
+            "Amounts shown are the smallest and largest complete estimates evaluated. The higher amount can inform an optional precautionary payment.",
           ),
         )
       : null,
@@ -696,6 +779,9 @@ function results(view: View, section: HTMLElement) {
     const price = row.threshold;
     const entry = plan.rows.find((entry) => entry.date === row.date);
     const wealth = entry?.wealth;
+    const projection = view.comparison?.central.timeline.find(
+      (line) => line.date === row.date,
+    );
     details.append(
       el(
         "div",
@@ -707,16 +793,7 @@ function results(view: View, section: HTMLElement) {
           el("span", {}, row.issue ?? row.basis),
           row.outstanding === undefined
             ? null
-            : el(
-                "strong",
-                {},
-                eur(
-                  row.outstanding,
-                  COST_SCALE,
-                  false,
-                  report.status === "exact",
-                ),
-              ),
+            : el("strong", {}, showOutstanding(row.outstanding)),
         ),
         wealth
           ? el(
@@ -728,6 +805,20 @@ function results(view: View, section: HTMLElement) {
                 "EUR " +
                 wealth.value.min +
                 (wealth.kind === "range" ? " to " + wealth.value.max : ""),
+            )
+          : null,
+        !wealth && projection?.amount && row.assessed !== undefined
+          ? el(
+              "small",
+              {},
+              projection.source +
+                " · " +
+                eur(
+                  (projection.amount.lo +
+                    (projection.amount.hi ?? projection.amount.lo)) /
+                    2n,
+                  SCALE,
+                ),
             )
           : null,
         entry?.recent
@@ -802,6 +893,8 @@ function results(view: View, section: HTMLElement) {
     ),
   );
   section.append(output);
+  if (view.comparison)
+    section.append(comparisonPanel(view.model, view.comparison, view.save));
 }
 
 export function annualView(view: View) {

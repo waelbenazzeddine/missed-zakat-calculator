@@ -1,23 +1,77 @@
-name: Verify new market snapshots
+name: Refresh validated market snapshots
 on:
   schedule:
     - cron: "25 9 * * 1"
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: calculator-market-data
+  cancel-in-progress: false
+
 jobs:
-  refresh:
+  candidate:
     runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.refresh.outputs.changed }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: python prepare_data.py
-      - run: python prepare_data.py --check
-      - run: python scripts/nbu_metals.py
-      - run: python scripts/nbu_metals.py --check
-      - uses: actions/upload-artifact@v4
+      - uses: actions/setup-node@v4
         with:
-          name: validated-market-snapshots
-          path: data/processed/*.json
+          node-version: "24"
+          cache: npm
+      - run: python -m unittest discover -s tests/data
+      - id: refresh
+        run: python -m scripts.refresh_market --out "$RUNNER_TEMP/market-candidate"
+      - if: success()
+        run: cat "$RUNNER_TEMP/market-candidate/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - if: steps.refresh.outputs.changed == 'true'
+        run: |
+          git rev-parse HEAD > "$RUNNER_TEMP/market-candidate/base.sha"
+          cp "$RUNNER_TEMP/market-candidate/"*.json data/processed/
+          npm ci
+          npm run data:validate
+          npm run test:data
+          npm test
+          npm run build
+      - if: steps.refresh.outputs.changed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: validated-market-candidate
+          path: ${{ runner.temp }}/market-candidate/
+          retention-days: 30
+      - if: steps.refresh.outputs.changed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: calculator-with-updated-market-data
+          path: dist/index.html
+          retention-days: 30
+      - if: failure()
+        run: echo "Market refresh failed. The committed snapshots and the published build remain available." >> "$GITHUB_STEP_SUMMARY"
+
+  pull-request:
+    needs: candidate
+    if: needs.candidate.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: validated-market-candidate
+          path: ${{ runner.temp }}/market-candidate
+      - name: Update the dedicated review branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
+        run: bash scripts/market_refresh_pr.sh "$RUNNER_TEMP/market-candidate"

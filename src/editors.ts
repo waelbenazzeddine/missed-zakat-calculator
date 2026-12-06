@@ -482,6 +482,10 @@ export function editor(
             ...core,
             from,
             to,
+            when:
+              row.when?.from === from && row.when?.to === to
+                ? row.when
+                : undefined,
             due: get("due") || undefined,
             kind: get("kind"),
             unit: get("unit"),

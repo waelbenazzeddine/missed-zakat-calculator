@@ -3,12 +3,15 @@ import CalculationWorker from "./calculation-worker?worker&inline";
 import type { WorkerReply, WorkerRequest } from "./calculation-worker";
 import { civil, ordinal } from "./calendar";
 import { annualView } from "./annual-ui";
+import { annualScope } from "./annual";
 import { importPrices, importTransactions, parseCsv } from "./csv";
 import { button, el, field, link, select, toggle, valueInput } from "./dom";
 import { editor, names, rowSummary } from "./editors";
 import { bundled, bundledMetals } from "./dataset";
 import type { Result } from "./engine";
-import type { MetalDataset } from "./market";
+import type { Comparison } from "./scenarios";
+import type { FxDataset, MetalDataset } from "./market";
+import { readFxFile } from "./fx-files";
 import { CBAR_PAGE, loadMetalFiles, PINK_FILE, PINK_PAGE } from "./metal-files";
 import { printResults } from "./results";
 import { saveSchema, type RowKey } from "./schema";
@@ -37,6 +40,13 @@ let advanced = false;
 let annualStep = 0;
 let annualEdit: string | undefined;
 let metals: MetalDataset | undefined;
+let archivedFx: FxDataset | undefined;
+const activeFx = () =>
+  model.dataset === bundled.metadata.version
+    ? bundled
+    : archivedFx?.metadata.version === model.dataset
+      ? archivedFx
+      : undefined;
 const activeMetals = () =>
   model.metalDataset === bundledMetals.version
     ? bundledMetals
@@ -46,6 +56,8 @@ const activeMetals = () =>
 let step = 0;
 let edit: { key: RowKey; id: string | null } | undefined;
 let result: Result | undefined;
+let comparison: Comparison | undefined;
+let attemptedAnnual = -1;
 let notice = "";
 let error = false;
 let importing = false;
@@ -87,6 +99,7 @@ function update(next: unknown) {
   worker?.terminate();
   worker = undefined;
   result = undefined;
+  comparison = undefined;
   epoch++;
 }
 
@@ -253,7 +266,7 @@ function render(focus: boolean) {
   );
   if (!notice) feedbackNode.hidden = true;
   body.append(feedbackNode);
-  if (model.dataset !== bundled.metadata.version) {
+  if (!activeFx()) {
     body.append(
       el(
         "aside",
@@ -262,8 +275,9 @@ function render(focus: boolean) {
         el(
           "p",
           {},
-          "The saved snapshot differs from the one bundled with this file. To produce a new calculation, explicitly select the bundled snapshot.",
+          "Load the original exchange-rate snapshot to reproduce the saved calculation. Select the bundled snapshot to recalculate with newer data.",
         ),
+        fxPicker(),
         button("Use bundled snapshot", () => {
           update({ ...model, dataset: bundled.metadata.version });
           feedback("Market snapshot updated for the next calculation.");
@@ -312,7 +326,7 @@ function render(focus: boolean) {
   } else {
     body.append(
       annualView({
-        model,
+        model: annualScope(model),
         step: annualStep,
         editDate: annualEdit,
         go: goAnnual,
@@ -324,7 +338,15 @@ function render(focus: boolean) {
             ?.focus();
         },
         save(next, message, position) {
-          update(next);
+          update(
+            model.annual?.reviewPeriod && next.annual
+              ? {
+                  ...next,
+                  period: model.period,
+                  annual: { ...next.annual, reviewPeriod: next.period },
+                }
+              : next,
+          );
           annualEdit = undefined;
           if (position !== undefined) annualStep = position;
           feedback(message);
@@ -334,8 +356,43 @@ function render(focus: boolean) {
         detailedPayments:
           annualStep === 2 ? records("payments", true) : el("div", {}),
         metals: activeMetals(),
+        fx: activeFx() ?? bundled,
+        comparison,
+        comparing: Boolean(
+          model.annual?.started &&
+          annualStep === 3 &&
+          !comparison &&
+          (attemptedAnnual !== epoch || worker),
+        ),
+        comparisonFailed: Boolean(
+          model.annual?.started &&
+          annualStep === 3 &&
+          !comparison &&
+          attemptedAnnual === epoch &&
+          !worker,
+        ),
+        retryComparison: () => startCalculation("assisted"),
       }),
     );
+    if (
+      annualStep === 3 &&
+      model.annual?.started &&
+      !comparison &&
+      !worker &&
+      attemptedAnnual !== epoch
+    ) {
+      const current = epoch;
+      queueMicrotask(() => {
+        if (
+          !advanced &&
+          annualStep === 3 &&
+          current === epoch &&
+          !worker &&
+          attemptedAnnual !== epoch
+        )
+          startCalculation("assisted");
+      });
+    }
   }
   const footer = el(
     "footer",
@@ -483,12 +540,29 @@ function marketPanel(ordinary = false) {
           { class: "muted" },
           "Choose a market dataset for automatic Nisab or enter your own dated prices.",
         ),
-    active === bundledMetals &&
-      ordinal(localDate()) - ordinal(bundledMetals.metadata.last) > 10
+    active === bundledMetals
       ? el(
           "p",
           { class: "muted" },
-          "Recent metal quotes may be missing. The historical dates above remain available.",
+          "Retrieved " +
+            bundledMetals.metadata.retrieved +
+            ". " +
+            marketFreshness(bundledMetals.metadata.last),
+        )
+      : null,
+    ordinary
+      ? el(
+          "p",
+          { class: "muted" },
+          "ECB exchange rates · latest available " +
+            (activeFx() ?? bundled).metadata.last +
+            " · retrieved " +
+            (activeFx() ?? bundled).metadata.retrieved +
+            ". " +
+            marketFreshness(
+              (activeFx() ?? bundled).metadata.last,
+              activeFx() ?? bundled,
+            ),
         )
       : null,
     model.metalDataset !== bundledMetals.version
@@ -508,6 +582,7 @@ function marketPanel(ordinary = false) {
         link("Download World Bank monthly prices", PINK_FILE),
         button("Load metal data", () => input.click()),
         input,
+        fxPicker(),
         model.metalDataset
           ? button(
               "Use manual quotes only",
@@ -519,6 +594,10 @@ function marketPanel(ordinary = false) {
               "text-button",
             )
           : null,
+      ),
+      link(
+        "Public dataset refresh history",
+        "https://github.com/waelbenazzeddine/missed-zakat-calculator/actions/workflows/market-data.yml",
       ),
       el(
         "p",
@@ -539,6 +618,56 @@ function marketPanel(ordinary = false) {
       ),
     ),
     ordinary ? records("prices", true) : null,
+  );
+}
+
+function marketFreshness(latest: string, fx?: FxDataset) {
+  const today = localDate();
+  const age = ordinal(today) - ordinal(latest);
+  if (age <= 0) return "The latest reference date is available.";
+  if (age > 10)
+    return "Recent coverage is stale. Historical observations remain usable.";
+  const weekday = new Date(today + "T00:00:00Z").getUTCDay();
+  if (fx && (weekday === 0 || weekday === 6 || fx.closures.includes(today)))
+    return "Today is a market closure for this series.";
+  return age <= (fx ? 4 : 1)
+    ? "The latest release may still be pending."
+    : "Recent reference dates are missing from this snapshot.";
+}
+
+function fxPicker() {
+  const input = el("input", {
+    type: "file",
+    accept: ".json",
+    "aria-label": "Load original ECB snapshot",
+    class: "visually-hidden",
+  });
+  input.addEventListener("change", async () => {
+    const file = input.files?.[0];
+    if (!file || importing) return;
+    importing = true;
+    const revision = epoch;
+    try {
+      const restored = await readFxFile(file);
+      if (revision !== epoch)
+        throw new Error("The session changed while loading the snapshot.");
+      if (restored.metadata.version !== model.dataset)
+        throw new Error("Choose the exact ECB version recorded in this save.");
+      archivedFx = restored;
+      update(model);
+      feedback("Original ECB snapshot restored.");
+    } catch (issue) {
+      feedback(validationMessage(issue), true);
+    } finally {
+      importing = false;
+      render(false);
+    }
+  });
+  return el(
+    "span",
+    { class: "file-control" },
+    button("Load original ECB snapshot", () => input.click()),
+    input,
   );
 }
 
@@ -658,6 +787,12 @@ function period() {
     try {
       update({
         ...model,
+        annual: model.annual?.started
+          ? {
+              ...model.annual,
+              reviewPeriod: model.annual.reviewPeriod ?? model.period,
+            }
+          : model.annual,
         period: { from: get("first"), to: get("last") },
         policy: {
           ...policy,
@@ -971,7 +1106,7 @@ function paymentsAndPrices() {
     "Record payments and prices",
     "Link payments to the relevant due dates and supply quotes or price ranges for historical metal valuations.",
   );
-  const meta = bundled.metadata;
+  const meta = (activeFx() ?? bundled).metadata;
   const complete = toggle(
     "completeLedger",
     "I have accounted for all payments that could apply, including any with uncertain dates or amounts",
@@ -1014,13 +1149,7 @@ function paymentsAndPrices() {
         {},
         "Dated metal quotes apply to their effective date. Monthly averages are available in the annual estimate.",
       ),
-      ordinal(localDate()) - ordinal(meta.last) > 10
-        ? el(
-            "p",
-            {},
-            "Recent ECB coverage is stale. Historical observations remain available.",
-          )
-        : null,
+      el("p", {}, marketFreshness(meta.last, activeFx() ?? bundled)),
       link(
         "ECB reference rates and publication rules",
         "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html",
@@ -1144,7 +1273,7 @@ function results() {
   );
   const calculateButton = button(
     worker ? "Calculating…" : "Calculate Zakat",
-    startCalculation,
+    () => startCalculation("advanced"),
     "primary",
   );
   calculateButton.disabled = Boolean(worker);
@@ -1161,7 +1290,8 @@ function results() {
   return stage;
 }
 
-function startCalculation() {
+function startCalculation(mode: "advanced" | "assisted" = "advanced") {
+  if (mode === "assisted") attemptedAnnual = epoch;
   try {
     const active = new CalculationWorker();
     worker = active;
@@ -1171,9 +1301,10 @@ function startCalculation() {
       active.terminate();
       worker = undefined;
       if ("result" in reply) result = reply.result;
+      else if ("comparison" in reply) comparison = reply.comparison;
       else feedback(reply.error, true);
       render(false);
-      if (step === 3)
+      if ((advanced && step === 3) || (!advanced && annualStep === 3))
         document.querySelector<HTMLElement>(".result-state")?.focus();
     };
     active.onmessage = (event: MessageEvent<WorkerReply>) => finish(event.data);
@@ -1183,8 +1314,9 @@ function startCalculation() {
       });
     active.postMessage({
       model,
-      dataset: bundled,
+      dataset: activeFx() ?? bundled,
       metals: activeMetals(),
+      mode,
     } satisfies WorkerRequest);
   } catch (issue) {
     worker?.terminate();

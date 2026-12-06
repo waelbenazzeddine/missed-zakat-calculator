@@ -163,9 +163,16 @@ export function market(input: Save, data: FxDataset, metals?: MetalDataset) {
     return result;
   }
 
-  function nisab(day: string, periodOnly = false, estimate = false): Quote {
+  function nisab(
+    day: string,
+    periodOnly = false,
+    estimate = false,
+    preferMonthly = false,
+  ): Quote {
     const lookup = (kind: "gold" | "silver") =>
-      estimate ? estimateQuote(kind, day) : quote(kind, day, periodOnly);
+      estimate
+        ? estimateQuote(kind, day, preferMonthly)
+        : quote(kind, day, periodOnly);
     const gold = input.policy.nisab !== "silver" ? lookup("gold") : undefined;
     const silver = input.policy.nisab !== "gold" ? lookup("silver") : undefined;
     if (gold && silver) {
@@ -241,9 +248,13 @@ export function market(input: Save, data: FxDataset, metals?: MetalDataset) {
     };
   }
 
-  function estimateQuote(kind: "gold" | "silver", day: string): Quote {
+  function estimateQuote(
+    kind: "gold" | "silver",
+    day: string,
+    preferMonthly: boolean,
+  ): Quote {
     const direct = quote(kind, day);
-    if (!direct.missing) return direct;
+    if (!direct.missing && !preferMonthly) return direct;
     const rows = manualMonths.filter(
       (row) => row.kind === kind && row.from <= day && day <= row.to,
     );

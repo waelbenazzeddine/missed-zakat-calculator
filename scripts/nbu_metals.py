@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import tempfile
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -38,6 +39,8 @@ def fmt(integer):
 def download(url):
     request = Request(url, headers={"User-Agent": "Missed-Zakat-Calculator data refresh"})
     with urlopen(request, timeout=30) as response:
+        if not response.geturl().startswith(ENDPOINT + "?"):
+            raise ValueError("Unexpected NBU response origin")
         return response.read(MAX_BYTES + 1)
 
 
@@ -122,6 +125,11 @@ def validate(value):
     if value["version"] != sha(canonical(data)):
         raise ValueError("NBU snapshot checksum mismatch")
     meta = value["metadata"]
+    if (meta["catalog"] != CATALOG or meta["license"] != "https://creativecommons.org/licenses/by/4.0/"
+            or not meta["sources"]
+            or any(not item["url"].startswith(ENDPOINT + "?")
+                   or not re.fullmatch(r"[a-f0-9]{64}", item["sha256"]) for item in meta["sources"])):
+        raise ValueError("Invalid NBU source metadata")
     rows = data["observations"]
     days = [date.fromisoformat(row[0]) for row in rows]
     if (data["source"], data["frequency"], data["unit"]) != ("National Bank of Ukraine", "daily", "eur-gram"):
@@ -138,13 +146,31 @@ def validate(value):
                 raise ValueError("Invalid outward-rounded observation")
 
 
+def compare_previous(previous, value):
+    old = {day: tuple(map(Fraction, prices)) for day, *prices in previous["observations"]}
+    new = {day: tuple(map(Fraction, prices)) for day, *prices in value["observations"]}
+    missing = old.keys() - new.keys()
+    revisions = [day for day in old.keys() & new.keys() if old[day] != new[day]]
+    if missing or revisions:
+        raise ValueError(f"NBU historical changes need review: missing {sorted(missing)[:5]}, "
+                         f"revised {sorted(revisions)[:5]}")
+    return bool(new.keys() - old.keys())
+
+
 def refresh(path, end, retrieved, fetch=download):
     value = snapshot(end, retrieved, fetch)
     validate(value)
+    if path.exists():
+        previous = json.loads(path.read_bytes())
+        validate(previous)
+        if not compare_previous(previous, value):
+            return previous
     handle, partial = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
     try:
         with os.fdopen(handle, "wb") as stream:
             stream.write(canonical(value) + b"\n")
+            stream.flush()
+            os.fsync(stream.fileno())
         os.replace(partial, path)
     finally:
         Path(partial).unlink(missing_ok=True)

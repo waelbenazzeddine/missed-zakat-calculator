@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { civil, ordinal } from "./calendar";
 import { bundled } from "./dataset";
+import { parseDateWindow } from "./approximate-date";
 import { date, saveSchema, type Asset, type Range, type Save } from "./schema";
 
 export const FILE_LIMIT = 4_000_000;
@@ -183,7 +184,17 @@ export function readSave(text: string): Save {
   ) {
     return saveSchema.parse(migrate(parsed));
   }
-  return saveSchema.parse(parsed);
+  const saved = saveSchema.parse(parsed);
+  if (
+    saved.annual?.started &&
+    saved.annual.yearOnly &&
+    !saved.annual.start &&
+    saved.annual.schedule === "estimate"
+  ) {
+    const scope = saved.annual.reviewPeriod ?? saved.period;
+    saved.annual.start = parseDateWindow(scope.from.slice(0, 4), scope.from);
+  }
+  return saved;
 }
 
 export function validationMessage(error: unknown): string {

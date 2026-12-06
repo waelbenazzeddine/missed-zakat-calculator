@@ -75,12 +75,45 @@ body {
 .estimate-range {
   margin: 1rem 0;
 }
+.scenario-table {
+  min-width: 0;
+  table-layout: fixed;
+}
+.scenario-table th:first-child {
+  width: 68%;
+}
+.scenario-table th,
+.scenario-table td {
+  vertical-align: top;
+}
+.scenario-table details {
+  font-weight: normal;
+}
+.scenario-table ul {
+  margin-bottom: 0.4rem;
+}
+.sensitivity-list li {
+  margin-block: 0.75rem;
+}
+.sensitivity-list span,
+.sensitivity-list small {
+  display: block;
+}
+.sensitivity-list span {
+  color: var(--muted);
+}
+.reconstruction-panel .annual-row details {
+  margin-top: 0.6rem;
+}
 .market-panel .actions {
   align-items: center;
   margin: 0.8rem 0;
 }
 @media (max-width: 520px) {
   .annual-line {
+    grid-template-columns: 1fr;
+  }
+  .annual-scenarios form .fields.two {
     grid-template-columns: 1fr;
   }
   .mode-control {

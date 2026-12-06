@@ -8,7 +8,13 @@ import {
 } from "./market";
 import { ledger, paymentAssessment } from "./payments";
 import { band, ticks, ZERO } from "./quantity";
-import type { AnnualRow, Save } from "./schema";
+import type { AnnualRow, Payment, Save } from "./schema";
+
+export function annualScope(model: Save): Save {
+  return model.annual?.reviewPeriod
+    ? { ...model, period: model.annual.reviewPeriod }
+    : model;
+}
 
 export function annualDates(model: Save): string[] {
   const plan = model.annual!;
@@ -41,11 +47,12 @@ export function newAnnualRow(date: string, known: boolean): AnnualRow {
   return { date, eligibility: known ? "established" : "estimate", note: "" };
 }
 
-type AssessedRow = {
+export type AssessedRow = {
   date: string;
   basis: string;
   threshold?: Quote;
   outstanding?: bigint;
+  assessed?: bigint;
   range?: [bigint, bigint];
   credit?: bigint;
   issue?: string;
@@ -60,10 +67,63 @@ export type AnnualResult = {
   issues: string[];
 };
 
+export function prepareAnnual(
+  model: Save,
+  data: FxDataset,
+  metals?: MetalDataset,
+) {
+  const mismatch =
+    model.dataset !== data.metadata.version ||
+    (model.metalDataset && model.metalDataset !== metals?.version);
+  const prices = market(
+    { ...model, policy: { ...model.policy, fx: "closure-reference" } },
+    data,
+    metals,
+  );
+  const thresholds = [new Map<string, Quote>(), new Map<string, Quote>()];
+  return {
+    issue: mismatch
+      ? "Load the market data saved with this calculation or explicitly use different data."
+      : priceConflict(model),
+    prices,
+    threshold(date: string, preferMonthly: boolean) {
+      const cache = thresholds[preferMonthly ? 1 : 0];
+      let quote = cache.get(date);
+      if (!quote) {
+        quote = prices.nisab(date, false, true, preferMonthly);
+        cache.set(date, quote);
+      }
+      return quote;
+    },
+  };
+}
+
+export function isLinkedCredit(
+  entry: Payment,
+  pool: string,
+  dates: Set<string>,
+  cutoff: string,
+) {
+  return Boolean(
+    entry.poolId === pool &&
+    entry.confirmed &&
+    entry.due &&
+    dates.has(entry.due) &&
+    (entry.kind === "zakat" || entry.kind === "advance") &&
+    entry.from &&
+    entry.to &&
+    entry.to <= cutoff &&
+    (entry.kind === "advance" ? entry.to < entry.due : entry.from >= entry.due),
+  );
+}
+
 export function estimateAnnual(
   model: Save,
   data: FxDataset,
   metals?: MetalDataset,
+  prepared = prepareAnnual(model, data, metals),
+  priceSide: "low" | "central" | "high" = "central",
+  preferMonthly = false,
 ): AnnualResult {
   const plan = model.annual!;
   const empty = (issue: string): AnnualResult => ({
@@ -72,15 +132,7 @@ export function estimateAnnual(
     issues: [issue],
   });
   if (!plan.started) return empty("Enter the period you want to review.");
-  if (
-    model.dataset !== data.metadata.version ||
-    (model.metalDataset && model.metalDataset !== metals?.version)
-  )
-    return empty(
-      "Load the market data saved with this calculation or explicitly use different data.",
-    );
-  const conflict = priceConflict(model);
-  if (conflict) return empty(conflict);
+  if (prepared.issue) return empty(prepared.issue);
 
   const known = plan.schedule === "known";
   const dates = annualDates(model);
@@ -118,25 +170,10 @@ export function estimateAnnual(
     return empty(
       "This workflow uses one pool of euro savings. Review separate or physical metal pools in Advanced calculation.",
     );
-  const prices = market(
-    { ...model, policy: { ...model.policy, fx: "closure-reference" } },
-    data,
-    metals,
-  );
+  const prices = prepared.prices;
   const paymentEnd = plan.paymentsThrough ?? model.period.to;
-  const confirmed = model.payments.filter(
-    (entry) =>
-      entry.poolId === pool.id &&
-      entry.confirmed &&
-      entry.due &&
-      datesSet.has(entry.due) &&
-      (entry.kind === "zakat" || entry.kind === "advance") &&
-      entry.from &&
-      entry.to &&
-      entry.to <= paymentEnd &&
-      (entry.kind === "advance"
-        ? entry.to < entry.due
-        : entry.from >= entry.due),
+  const confirmed = model.payments.filter((entry) =>
+    isLinkedCredit(entry, pool.id, datesSet, paymentEnd),
   );
   const payments = ledger(
     {
@@ -179,7 +216,7 @@ export function estimateAnnual(
   let previous = model.period.from;
   for (const date of dates) {
     const entry = entries.get(date) ?? newAnnualRow(date, known);
-    const threshold = prices.nisab(date, false, true);
+    const threshold = prepared.threshold(date, preferMonthly);
     if (
       plan.interruptions.some(
         ({ resumed }) => resumed && resumed > previous && resumed < date,
@@ -194,6 +231,7 @@ export function estimateAnnual(
     if (entry.eligibility === "none") {
       row.basis = "No obligation reported";
       row.outstanding = 0n;
+      row.assessed = 0n;
       if (!known) needsRecovery = true;
       if (credit.hi !== 0n) {
         exact = false;
@@ -253,12 +291,17 @@ export function estimateAnnual(
     }
     const midpoint = (savings.lo + savings.hi!) / 2n;
     const benchmark =
-      (lowerThreshold + (upperThreshold ?? lowerThreshold)) / 2n;
+      priceSide === "low"
+        ? lowerThreshold
+        : priceSide === "high"
+          ? (upperThreshold ?? lowerThreshold)
+          : (lowerThreshold + (upperThreshold ?? lowerThreshold)) / 2n;
     const assess = (wealth: bigint, target: bigint) =>
       fixedEligibility || (wealth > 0n && wealth >= target)
         ? wealth - recent
         : 0n;
     const assessment = assess(midpoint, benchmark);
+    row.assessed = assessment;
     const lowest = assess(savings.lo, upperThreshold ?? lowerThreshold);
     const highest = assess(savings.hi!, lowerThreshold);
     const plausibleCredit = (credit.lo + credit.hi) / 2n;
