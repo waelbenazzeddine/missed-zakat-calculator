@@ -7,12 +7,16 @@ import {
   type Hijri,
 } from "./calendar";
 import { evidence, type DayEvidence } from "./evidence";
-import { market, type FxDataset, type Market } from "./market";
-import { ledger } from "./payments";
+import {
+  market,
+  priceConflict,
+  type FxDataset,
+  type Market,
+  type MetalDataset,
+} from "./market";
+import { ledger, paymentAssessment } from "./payments";
 import {
   add,
-  band,
-  cappedCredit,
   deduct,
   factor,
   max,
@@ -58,6 +62,7 @@ export type Result = {
   status:
     | "exact"
     | "bounded"
+    | "conditional"
     | "unbounded"
     | "insufficient"
     | "infeasible"
@@ -106,9 +111,6 @@ function runOffset(
       }
     }
   }
-  const creditByDay = new Map(
-    [...credits.linked].map(([day, value]) => [day, factor(value, 40n)]),
-  );
   for (const [index, day] of days.entries()) {
     const date = start + index;
     const { lo, hi } = day.wealth;
@@ -156,12 +158,10 @@ function runOffset(
         continue;
       }
       const assessed = { lo: max(lo, threshold.lo), hi };
-      const payment = creditByDay.get(date) ?? ZERO;
-      const line = {
+      const line = paymentAssessment(
         assessed,
-        credited: cappedCredit(assessed, payment),
-        outstanding: deduct(assessed, payment),
-      };
+        credits.linked.get(date) ?? ZERO,
+      );
       charge = charge ? merge(charge, line) : line;
       const afterCharge = {
         assessed: add(totals.assessed, line.assessed),
@@ -183,7 +183,10 @@ function runOffset(
         evidence: day,
         ...charge,
         paymentSources: credits.sources.get(date) ?? [],
-        excess: deduct(creditByDay.get(date) ?? ZERO, charge.assessed),
+        excess: deduct(
+          factor(credits.linked.get(date) ?? ZERO, 40n),
+          charge.assessed,
+        ),
       });
     }
     states = next;
@@ -212,8 +215,15 @@ function metalEquivalent(
     : { value: product(value, quote.band), sources: quote.provenance };
 }
 
-export function calculate(model: Save, data: FxDataset): Result {
-  if (model.dataset !== data.metadata.version) {
+export function calculate(
+  model: Save,
+  data: FxDataset,
+  metals?: MetalDataset,
+): Result {
+  if (
+    model.dataset !== data.metadata.version ||
+    (model.metalDataset && model.metalDataset !== metals?.version)
+  ) {
     return {
       status: "insufficient",
       pools: [],
@@ -232,27 +242,9 @@ export function calculate(model: Save, data: FxDataset): Result {
     };
   }
   const issues = new Set<string>();
-  const activePrices = model.prices.filter(
-    (entry) => entry.basis !== "monthly-average",
-  );
-  for (const [index, row] of activePrices.entries()) {
-    const a = band(row.value);
-    for (let j = index + 1; j < activePrices.length; j++) {
-      const other = activePrices[j];
-      if (other.kind !== row.kind || other.to < row.from || row.to < other.from)
-        continue;
-      const b = band(other.value);
-      if (a.hi! < b.lo || b.hi! < a.lo)
-        return {
-          status: "infeasible",
-          pools: [],
-          issues: [
-            "Overlapping " + row.kind + " price evidence is contradictory.",
-          ],
-        };
-    }
-  }
-  const prices = market(model, data);
+  const conflict = priceConflict(model);
+  if (conflict) return { status: "infeasible", pools: [], issues: [conflict] };
+  const prices = market(model, data, metals);
   const start = ordinal(model.period.from);
   const end = ordinal(model.period.to);
   const offsets = [...model.policy.offsets].sort((a, b) => a - b);
@@ -263,6 +255,18 @@ export function calculate(model: Save, data: FxDataset): Result {
     const input = evidence(model, pool, prices, start, end);
     return { pool, input };
   });
+  const monetary = evaluated.filter(({ pool }) => pool.unit === "EUR");
+  if (
+    monetary.length > 1 &&
+    monetary[0].input.days.some(
+      ({ threshold }) => threshold.band.lo !== threshold.band.hi,
+    )
+  ) {
+    conditionalFeasibility = true;
+    issues.add(
+      "Monetary pools share uncertain prices. Separate pool histories may not be jointly feasible at the same prices.",
+    );
+  }
   for (const { input } of evaluated) {
     if (input.errors.length)
       return {
@@ -297,14 +301,10 @@ export function calculate(model: Save, data: FxDataset): Result {
     };
   for (const { pool, input, credits, runs: alternatives } of modeled) {
     const runs = admissible.map((index) => alternatives[index]!);
-    if (
-      input.links &&
-      (model.events.some((event) => event.poolId === pool.id) ||
-        model.continuity.some((window) => window.poolId === pool.id))
-    ) {
+    if (input.relaxedFlows || input.relaxedValuation) {
       conditionalFeasibility = true;
       issues.add(
-        "Flow reconstruction and Hawl attestations were evaluated with a relaxation. Joint feasibility may need further evidence.",
+        "The calculation uses separate ranges for linked wealth or valuations. It has not established that all evidence can hold together.",
       );
     }
     const audit = new Map<string, Audit>();
@@ -388,8 +388,10 @@ export function calculate(model: Save, data: FxDataset): Result {
       ? "exact"
       : unbounded
         ? "unbounded"
-        : missing
-          ? "insufficient"
-          : "bounded";
+        : conditionalFeasibility
+          ? "conditional"
+          : missing
+            ? "insufficient"
+            : "bounded";
   return { status, pools, issues: [...issues].sort() };
 }

@@ -16,6 +16,7 @@ import {
 export const statusLabel: Record<Result["status"], string> = {
   exact: "Exact within the selected policy",
   bounded: "Conditional interval",
+  conditional: "Conditional interval · feasibility unproven",
   unbounded: "No finite upper bound established",
   insufficient: "Insufficient evidence",
   infeasible: "Conflicting evidence",
@@ -111,10 +112,24 @@ export function printResults(result: Result, model: Save) {
                 " " +
                 unit,
         ),
-        metric("Historical Zakat assessed", show(totals.assessed, unit)),
-        metric("Payments allocated", show(totals.credited, unit)),
+        metric(
+          "Assessment range across histories",
+          show(totals.assessed, unit),
+        ),
+        metric(
+          "Payment credit range across histories",
+          show(totals.credited, unit),
+        ),
       ),
     );
+    if (result.status !== "exact")
+      summary.append(
+        el(
+          "p",
+          { class: "muted" },
+          "Assessment, credit and outstanding endpoints can come from different histories. The outstanding range is calculated separately.",
+        ),
+      );
     if (settlementEur)
       summary.append(
         el(
@@ -141,7 +156,7 @@ export function printResults(result: Result, model: Save) {
       el(
         "p",
         { class: "muted" },
-        "Bounds apply to this evidence, civil-day calendar and selected policy. The upper endpoint represents a possible maximum or outer limit under those assumptions.",
+        "The interval encloses results allowed by the model. Its endpoints may be outer limits. A missing finite ceiling leaves the upper amount unresolved.",
       ),
     );
   if (result.issues.length)

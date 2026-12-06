@@ -36,6 +36,57 @@
 body {
   margin: 0;
 }
+[hidden] {
+  display: none !important;
+}
+
+.mode-control {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  align-items: baseline;
+}
+.annual-stage {
+  max-width: 860px;
+}
+.annual-stage > .editor {
+  margin-block: 1.25rem;
+}
+.annual-stage .editor > .field,
+.market-panel > .field {
+  max-width: 26rem;
+}
+.annual-row {
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.annual-line {
+  display: grid;
+  grid-template-columns: minmax(8.5rem, 0.8fr) minmax(0, 1.2fr) auto;
+  align-items: baseline;
+  gap: 0.5rem 1rem;
+}
+.annual-row small {
+  display: block;
+}
+.annual-row .editor {
+  margin-bottom: 0.35rem;
+}
+.estimate-range {
+  margin: 1rem 0;
+}
+.market-panel .actions {
+  align-items: center;
+  margin: 0.8rem 0;
+}
+@media (max-width: 520px) {
+  .annual-line {
+    grid-template-columns: 1fr;
+  }
+  .mode-control {
+    flex-wrap: wrap;
+  }
+}
 button,
 input,
 select {
@@ -601,6 +652,7 @@ th small {
   .masthead,
   .heading,
   .steps,
+  .mode-control,
   .foot,
   .continuation,
   .report button,
@@ -624,6 +676,9 @@ th small {
     font-size: 9pt;
   }
   .print-audit li {
+    break-inside: avoid;
+  }
+  .annual-audit .annual-row {
     break-inside: avoid;
   }
 }

@@ -1,4 +1,4 @@
-name: Verify new ECB snapshot
+name: Verify new market snapshots
 on:
   schedule:
     - cron: "25 9 * * 1"
@@ -15,7 +15,9 @@ jobs:
           python-version: "3.13"
       - run: python prepare_data.py
       - run: python prepare_data.py --check
+      - run: python scripts/nbu_metals.py
+      - run: python scripts/nbu_metals.py --check
       - uses: actions/upload-artifact@v4
         with:
-          name: validated-ecb-snapshot
-          path: data/processed/ecb-usd.json
+          name: validated-market-snapshots
+          path: data/processed/*.json

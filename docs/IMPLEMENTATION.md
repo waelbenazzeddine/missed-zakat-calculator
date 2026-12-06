@@ -1,9 +1,8 @@
-# Implementation checklist
+# V2.1 implementation checklist
 
-- [x] Inspect branch, history, tools and legacy sources. Legacy data contained 13,237 gold rows and 433 adjacent value changes, all on the first day of a month. The old HTML copied both datasets inline. The old calendar failed 14,000 consecutive round trips. TLS verification was disabled and price fallbacks were hard-coded.
-- [x] Verify and document jurisprudential and calendar sources before implementing the new calculation policies.
-- [x] Replace the financial pipeline, verify the ECB snapshot, and require source-specific date evidence for prices outside coverage.
-- [x] Implement the deterministic engine, independent exhaustive oracle, and regression tests.
-- [x] Implement English navigation, evidence forms, ledger, source audit, offline build, and versioned save/restore.
-- [x] Run production, formatting, lint, type, data, domain, and Chromium checks. Review light desktop and dark mobile output.
-- [x] Document unresolved jurisprudence, missing data, model limitations, and deployment.
+- [x] Verify source rulings on missed years, estimated amounts, the Hawl and advance payments before revising the calculation.
+- [x] Implement the annual and known-date workflow alongside the advanced bounds engine. Correct continuous price evidence and feasibility labels.
+- [x] Retain ECB rates, bundle attributed NBU effective-date observations and support private monthly workbook and CBAR XML imports.
+- [x] Deliver English reports, payment review, import/export, dark mode and standalone offline operation.
+- [x] Add hand-calculated reference cases and regression coverage for bounds, large datasets and browser workflows.
+- [ ] Obtain independent scholarly review of the questions in [SCHOLARLY_REVIEW.md](SCHOLARLY_REVIEW.md).

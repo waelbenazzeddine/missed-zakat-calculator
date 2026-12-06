@@ -153,7 +153,34 @@ const payment = z.strictObject({
   unit,
   value: range,
   confirmed: z.boolean(),
+  approximate: z.boolean().optional(),
   note,
+});
+
+const annualRow = z.strictObject({
+  date,
+  wealth: z
+    .strictObject({
+      kind: z.enum(["exact", "estimate", "range"]),
+      value: range.refine((value) => value.max !== null, "Enter both amounts."),
+    })
+    .optional(),
+  eligibility: z.enum(["estimate", "established", "none", "review"]),
+  recent: amount.optional(),
+  note,
+});
+const interruption = z.strictObject({
+  from: date,
+  resumed: date.optional(),
+  belowThrough: date.optional(),
+});
+const annual = z.strictObject({
+  started: z.boolean(),
+  schedule: z.enum(["estimate", "known"]),
+  yearOnly: z.boolean().optional(),
+  paymentsThrough: date.optional(),
+  rows: z.array(annualRow).max(250),
+  interruptions: z.array(interruption).max(100),
 });
 
 const saveShape = z.strictObject({
@@ -179,9 +206,16 @@ const saveShape = z.strictObject({
   events: z.array(event).max(1000),
   payments: z.array(payment).max(2500),
   dataset: z.string().regex(/^ecb-usd-[a-f0-9]{64}$/),
+  metalDataset: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   migrationNotes: z.array(note).max(12),
+  annual: annual.optional(),
 });
 export type Save = z.infer<typeof saveShape>;
+export type Annual = z.infer<typeof annual>;
+export type AnnualRow = z.infer<typeof annualRow>;
 export type RowKey =
   | "pools"
   | "observations"
@@ -209,6 +243,49 @@ export const saveSchema = saveShape.superRefine((model, ctx) => {
   }
   if (new Set(model.policy.offsets).size !== model.policy.offsets.length) {
     problem(["policy", "offsets"], "Calendar offsets must be unique.");
+  }
+  if (model.annual) {
+    if (model.annual.paymentsThrough && model.annual.paymentsThrough < to)
+      problem(
+        ["annual", "paymentsThrough"],
+        "The payment cutoff must be on or after the review date.",
+      );
+    const seen = new Set<string>();
+    for (const [index, row] of model.annual.rows.entries()) {
+      if (seen.has(row.date))
+        problem(["annual", "rows", index], "Use one annual record per date.");
+      seen.add(row.date);
+      if (
+        row.wealth &&
+        row.wealth.kind !== "range" &&
+        ticks(row.wealth.value.min) !== ticks(row.wealth.value.max!)
+      )
+        problem(
+          ["annual", "rows", index],
+          "Enter one amount for exact or estimated savings.",
+        );
+      if (
+        row.recent &&
+        (!row.wealth || ticks(row.recent) > ticks(row.wealth.value.min))
+      )
+        problem(
+          ["annual", "rows", index],
+          "Recent savings must fit within the lowest balance.",
+        );
+    }
+    let previousEnd = "";
+    for (const [index, row] of model.annual.interruptions.entries()) {
+      if (
+        row.from <= previousEnd ||
+        (row.resumed && row.from >= row.resumed) ||
+        (row.belowThrough && (row.resumed || row.belowThrough < row.from))
+      )
+        problem(
+          ["annual", "interruptions", index],
+          "Enter ordered, non-overlapping interruptions.",
+        );
+      previousEnd = row.resumed ?? "9999";
+    }
   }
   const pools = new Set(model.pools.map((row) => row.id));
   const keys: RowKey[] = [

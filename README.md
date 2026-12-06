@@ -1,6 +1,6 @@
 # Missed Zakat Calculator
 
-An English, client-side calculator for reconstructing historical zakatable wealth and assessing outstanding Zakat al-Maal. It accepts dated balances, whole-period constraints, asset and debt context, transaction records, historical payments, and dated market evidence. It reports exact amounts where the evidence forces a single result and conservative intervals where different histories remain possible.
+An English, offline calculator for missed Zakat al-Maal. Enter annual savings as exact amounts, approximations, ranges, or unknown. The calculator proposes lunar dates, looks up historical Nisab, and records past payments. Use actual due dates and established eligibility if you know them.
 
 ## Run locally
 
@@ -18,16 +18,16 @@ npm run build
 npm run preview
 ```
 
-For offline use, open the generated `dist/index.html` directly in a modern browser. This file contains the application and its exchange-rate snapshot. The hosted and standalone builds are identical. The GitHub Pages workflow can be run manually after Pages has been enabled for GitHub Actions in the repository settings.
+For offline use, open `dist/index.html` directly in a modern browser. It includes the daily NBU gold and silver reference snapshot and ECB exchange rates. The hosted and standalone builds use the same file.
 
 ## Use the calculator
 
-1. Set the period, monetary Nisab, and opening Hawl. Choose an unknown opening if a Hawl may have been running before the first date.
-2. Enter what you know. Use exact date observations for dated evidence, period limits for guarantees that hold every day, and continuity attestations only for periods you can confirm.
-3. Enter historical payments and confirm whether the ledger accounts for all applicable payments. Enter or import documented gold and silver prices in EUR per gram. The ECB snapshot covers USD/EUR. A bullion-only calculation can use pure grams.
-4. Calculate and review the anniversary audit. Use **Print report** for a human-readable report or **Export save** for reproducible inputs.
+1. Enter the date or year savings probably first reached Nisab. Choose known due dates if you can identify the obligations in the review period.
+2. Record your eligible savings near each due date. Use statements, employment dates, major expenses, and remembered savings to reconstruct what you reasonably can. Enter known or reasonably remembered interruptions and recovery dates. Exclude recently acquired independent wealth from its parent's assessment and account for its own Hawl.
+3. Record prior payments, confirm which assessments they covered, and review the historical price source. The bundled snapshot is active by default. You can load the World Bank monthly workbook, CBAR daily XML, or another supported dataset, or enter dated quotes.
+4. Review the total and the calculation by date. A partial result identifies unresolved dates. Scenario amounts use specified inputs. The higher scenario is available as optional precaution. Use **Print report** or **Export save**.
 
-A conditional upper bound is an outer limit for the selected policy, date model and evidence. It does not prescribe a precautionary payment. An unavailable upper limit means the evidence and model did not establish a finite amount. [Mathematics](docs/MATHEMATICS.md) · [Calculation policies](docs/FIQH.md) · [Limitations](docs/LIMITATIONS.md)
+Open **Advanced calculation** for classified assets and fine grams, independent pools, detailed evidence, historical payment allocation, and conditional bounds. An unavailable upper limit means the model did not establish a finite ceiling. [Fiqh](docs/FIQH.md) · [Mathematics](docs/MATHEMATICS.md) · [Limitations](docs/LIMITATIONS.md)
 
 ### Local CSV inputs
 
@@ -38,7 +38,7 @@ A conditional upper bound is an outer limit for the selected policy, date model 
 
 Financial inputs live in browser memory. Only the theme preference is retained by the application between sessions. **Clear session** deletes live financial data. Downloaded JSON and printed reports contain financial information and are under your control. No account, telemetry, runtime CDN, or network API is required.
 
-JSON saves include all user evidence, policies, and the market snapshot identifier. Keep the matching standalone HTML with your save for long-term reproducibility. If the matching snapshot is unavailable, the UI requires an explicit recalculation using the bundled version. Legacy migration preserves usable evidence and asks you to review dates, inferred defaults, and unallocated historical payments. [Architecture and persistence](docs/ARCHITECTURE.md)
+JSON saves include user evidence, policies, and market snapshot identifiers. Keep the original standalone HTML and any separately loaded public market files with the save for long-term reproducibility. If the matching snapshot is unavailable, load it or explicitly switch prices. Legacy and V2 saves keep their detailed evidence and open in Advanced calculation. [Architecture and persistence](docs/ARCHITECTURE.md)
 
 ## Validate
 
@@ -55,6 +55,8 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-Refresh the ECB dataset with `python prepare_data.py`. The current snapshot is described in the data documentation. Source availability and redistribution terms govern which series can ship in the app. [Market sources](data/SOURCES.md)
+Refresh the public datasets with `python prepare_data.py` and `python scripts/nbu_metals.py`. The optional Chromium test for the original World Bank file reads its path from `ZAKAT_PINK_WORKBOOK`. [Market sources](data/SOURCES.md)
 
-The code is released under the [MIT License](LICENSE). The ECB data is attributed separately in [data/SOURCES.md](data/SOURCES.md). The application policies await independent review by a qualified scholar.
+The application policies await independent review by a qualified scholar. [Scholarly review questions](docs/SCHOLARLY_REVIEW.md)
+
+The code is released under the MIT License. The ECB and NBU datasets retain their separate terms. [Code license](LICENSE) · [Data attribution](data/SOURCES.md)

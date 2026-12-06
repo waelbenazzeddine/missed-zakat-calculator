@@ -22,6 +22,58 @@ import {
 } from "./fixtures";
 
 describe("wealth, eligibility and valuation", () => {
+  it("keeps a EUR 595 dated threshold separate from a EUR 1,190 continuous ceiling", () => {
+    const model = example(fixed("800"));
+    model.policy.nisab = "silver";
+    model.prices[0] = {
+      ...model.prices[0],
+      kind: "silver",
+      value: { min: "1", max: "2" },
+    };
+    model.prices.push({
+      ...model.prices[0],
+      id: "daily",
+      from: DUE,
+      to: DUE,
+      basis: "dated",
+      value: fixed("1"),
+    });
+    model.continuity = [
+      {
+        id: "known",
+        poolId: "main",
+        from: START,
+        to: civil(ordinal(DUE) - 1),
+        note: "",
+      },
+    ];
+    const result = calculate(model, bundled);
+    const row = result.pools[0].audit[0];
+    expect(row.evidence.threshold.band).toEqual(point(595n * SCALE));
+    expect(row.evidence.periodThreshold?.band.hi).toBe(1190n * SCALE);
+    expect(row.evidence.continuous).toBe(false);
+    expect(result.pools[0].totals.outstanding).toEqual({
+      lo: 0n,
+      hi: 20n * COST_SCALE,
+    });
+  });
+
+  it("withholds exactness when linked ranges are relaxed even if the outstanding interval collapses", () => {
+    const model = example({ min: "10", max: "30" });
+    model.flows = [
+      {
+        id: "flow",
+        poolId: "main",
+        date: civil(ordinal(START) + 1),
+        kind: "income",
+        value: fixed("1"),
+        note: "",
+      },
+    ];
+    const result = calculate(model, bundled);
+    expect(result.status).toBe("conditional");
+    expect(result.pools[0].totals.outstanding).toEqual(point(0n));
+  });
   it.each([
     ["0", 0n],
     ["4249.99999999", 0n],

@@ -2,11 +2,14 @@ import "./style.css";
 import CalculationWorker from "./calculation-worker?worker&inline";
 import type { WorkerReply, WorkerRequest } from "./calculation-worker";
 import { civil, ordinal } from "./calendar";
+import { annualView } from "./annual-ui";
 import { importPrices, importTransactions, parseCsv } from "./csv";
 import { button, el, field, link, select, toggle, valueInput } from "./dom";
 import { editor, names, rowSummary } from "./editors";
-import { bundled } from "./dataset";
+import { bundled, bundledMetals } from "./dataset";
 import type { Result } from "./engine";
+import type { MetalDataset } from "./market";
+import { CBAR_PAGE, loadMetalFiles, PINK_FILE, PINK_PAGE } from "./metal-files";
 import { printResults } from "./results";
 import { saveSchema, type RowKey } from "./schema";
 import {
@@ -18,7 +21,28 @@ import {
 } from "./storage";
 
 const root = document.querySelector<HTMLElement>("#app")!;
-let model = newSave();
+const defaultAnnual = {
+  started: false,
+  schedule: "estimate",
+  rows: [],
+  interruptions: [],
+} as const;
+const initialModel = () => ({
+  ...newSave(),
+  metalDataset: bundledMetals.version,
+  annual: { ...defaultAnnual, rows: [], interruptions: [] },
+});
+let model = saveSchema.parse(initialModel());
+let advanced = false;
+let annualStep = 0;
+let annualEdit: string | undefined;
+let metals: MetalDataset | undefined;
+const activeMetals = () =>
+  model.metalDataset === bundledMetals.version
+    ? bundledMetals
+    : metals?.version === model.metalDataset
+      ? metals
+      : undefined;
 let step = 0;
 let edit: { key: RowKey; id: string | null } | undefined;
 let result: Result | undefined;
@@ -113,6 +137,9 @@ async function openFile(
       );
     if (kind === "json") {
       update(readSave(text));
+      advanced = !model.annual;
+      annualStep = model.annual?.started ? 1 : 0;
+      annualEdit = undefined;
       step = 0;
       csv = undefined;
       priceCsv = undefined;
@@ -202,13 +229,17 @@ function render(focus: boolean) {
     ),
   );
   const nav = el("nav", { "aria-label": "Calculator steps", class: "steps" });
-  steps.forEach((name, i) => {
+  const visibleSteps = advanced
+    ? steps
+    : ["Period", "Savings", "Payments and Nisab", "Estimate"];
+  visibleSteps.forEach((name, i) => {
+    const active = i === (advanced ? step : annualStep);
     const item = button(
       name,
-      () => navigate(i),
-      i === step ? "step active" : "step",
+      () => (advanced ? navigate(i) : goAnnual(i)),
+      active ? "step active" : "step",
     );
-    if (i === step) item.setAttribute("aria-current", "step");
+    if (active) item.setAttribute("aria-current", "step");
     nav.append(item);
   });
   const body = el("div", { class: "workspace" });
@@ -255,10 +286,57 @@ function render(focus: boolean) {
       ),
     );
   }
-  if (step === 0) body.append(period());
-  if (step === 1) body.append(wealth());
-  if (step === 2) body.append(paymentsAndPrices());
-  if (step === 3) body.append(results());
+  if (
+    model.metalDataset &&
+    !activeMetals() &&
+    (advanced ? step : annualStep) !== 2
+  )
+    body.append(
+      el(
+        "aside",
+        { class: "callout" },
+        el("h3", {}, "Saved metal data unavailable"),
+        el(
+          "p",
+          {},
+          "Load the same market file to reproduce the calculation, or choose different data explicitly.",
+        ),
+        marketPanel(),
+      ),
+    );
+  if (advanced) {
+    if (step === 0) body.append(period());
+    if (step === 1) body.append(wealth());
+    if (step === 2) body.append(paymentsAndPrices());
+    if (step === 3) body.append(results());
+  } else {
+    body.append(
+      annualView({
+        model,
+        step: annualStep,
+        editDate: annualEdit,
+        go: goAnnual,
+        edit(date) {
+          annualEdit = date;
+          render(false);
+          document
+            .querySelector<HTMLElement>(".annual-row .editor select")
+            ?.focus();
+        },
+        save(next, message, position) {
+          update(next);
+          annualEdit = undefined;
+          if (position !== undefined) annualStep = position;
+          feedback(message);
+          render(position !== undefined);
+        },
+        prices: annualStep === 2 ? marketPanel(true) : el("div", {}),
+        detailedPayments:
+          annualStep === 2 ? records("payments", true) : el("div", {}),
+        metals: activeMetals(),
+      }),
+    );
+  }
   const footer = el(
     "footer",
     { class: "shell foot" },
@@ -276,7 +354,11 @@ function render(focus: boolean) {
           )
         )
           return;
-        update(newSave());
+        update(initialModel());
+        advanced = false;
+        annualStep = 0;
+        annualEdit = undefined;
+        metals = undefined;
         step = 0;
         edit = undefined;
         csv = undefined;
@@ -287,7 +369,38 @@ function render(focus: boolean) {
       "text-button",
     ),
   );
-  main.append(nav, body);
+  main.append(
+    el(
+      "div",
+      { class: "mode-control" },
+      button(
+        advanced ? "Use annual estimate" : "Advanced calculation",
+        () => {
+          advanced = !advanced;
+          if (!advanced && !model.annual)
+            update({
+              ...model,
+              metalDataset: model.metalDataset ?? bundledMetals.version,
+              annual: { ...defaultAnnual, rows: [], interruptions: [] },
+            });
+          edit = undefined;
+          annualEdit = undefined;
+          feedback("");
+          render(true);
+        },
+        "text-button",
+      ),
+      advanced
+        ? el(
+            "small",
+            {},
+            "Detailed records and conditional mathematical bounds",
+          )
+        : null,
+    ),
+    nav,
+    body,
+  );
   root.append(top, main, footer);
   if (focus) {
     const heading = body.querySelector<HTMLElement>("h2");
@@ -295,6 +408,138 @@ function render(focus: boolean) {
     heading?.focus({ preventScroll: true });
     if (window.scrollY > nav.offsetTop) nav.scrollIntoView({ block: "start" });
   }
+}
+
+function goAnnual(position: number) {
+  annualStep = position;
+  annualEdit = undefined;
+  edit = undefined;
+  feedback("");
+  render(true);
+}
+
+function marketPanel(ordinary = false) {
+  const active = activeMetals();
+  const input = el("input", {
+    type: "file",
+    accept: ".xlsx,.xml,.json",
+    multiple: "",
+    class: "visually-hidden",
+    "aria-label": "Load metal data",
+  });
+  input.addEventListener("change", async () => {
+    const revision = epoch;
+    if (!input.files?.length || importing) return;
+    importing = true;
+    try {
+      const active = await loadMetalFiles([...input.files]);
+      if (epoch !== revision)
+        throw new Error(
+          "The session changed while loading. Select the files again.",
+        );
+      update({ ...model, metalDataset: active.version });
+      metals = active;
+      feedback("Historical metal data loaded.");
+    } catch (issue) {
+      feedback(validationMessage(issue), true);
+    } finally {
+      importing = false;
+      render(false);
+    }
+  });
+  const selection = select("annualNisab", model.policy.nisab, [
+    ["lower", "Lower of gold and silver"],
+    ["silver", "Silver"],
+    ["gold", "Gold"],
+  ]);
+  selection.addEventListener("change", () => {
+    update({ ...model, policy: { ...model.policy, nisab: selection.value } });
+    render(false);
+  });
+  return el(
+    "section",
+    { class: "record-section market-panel" },
+    ordinary ? el("h3", {}, "Historical Nisab") : el("h3", {}, "Metal data"),
+    ordinary ? field("Monetary Nisab", selection) : null,
+    active
+      ? el(
+          "p",
+          { class: "muted" },
+          active.source +
+            " · " +
+            (active.frequency === "monthly"
+              ? "monthly averages for estimates"
+              : "dated reference quotes") +
+            " · " +
+            active.observations[0][0] +
+            " to " +
+            active.observations.at(-1)![0] +
+            " · " +
+            active.observations.length.toLocaleString("en") +
+            " records.",
+        )
+      : el(
+          "p",
+          { class: "muted" },
+          "Choose a market dataset for automatic Nisab or enter your own dated prices.",
+        ),
+    active === bundledMetals &&
+      ordinal(localDate()) - ordinal(bundledMetals.metadata.last) > 10
+      ? el(
+          "p",
+          { class: "muted" },
+          "Recent metal quotes may be missing. The historical dates above remain available.",
+        )
+      : null,
+    model.metalDataset !== bundledMetals.version
+      ? button("Use bundled daily prices", () => {
+          update({ ...model, metalDataset: bundledMetals.version });
+          feedback("Bundled daily metal prices are active.");
+          render(false);
+        })
+      : null,
+    el(
+      "details",
+      {},
+      el("summary", {}, "Other price sources"),
+      el(
+        "div",
+        { class: "actions" },
+        link("Download World Bank monthly prices", PINK_FILE),
+        button("Load metal data", () => input.click()),
+        input,
+        model.metalDataset
+          ? button(
+              "Use manual quotes only",
+              () => {
+                update({ ...model, metalDataset: undefined });
+                feedback("Manual price records are active.");
+                render(false);
+              },
+              "text-button",
+            )
+          : null,
+      ),
+      el(
+        "p",
+        {},
+        "Monthly prices are estimates for the month of the assessment. Use a dated quote if savings were close to Nisab. Load official CBAR daily XML files together, or a separately prepared market JSON file.",
+      ),
+      el(
+        "p",
+        {},
+        link(
+          "National Bank of Ukraine · open data and license",
+          bundledMetals.metadata.catalog,
+        ),
+        " · ",
+        link("World Bank Pink Sheet", PINK_PAGE),
+        " · ",
+        link("Central Bank of Azerbaijan", CBAR_PAGE),
+      ),
+    ),
+    ordinary ? records("prices", true) : null,
+  );
 }
 
 function start(title: string, description: string) {
@@ -744,6 +989,7 @@ function paymentsAndPrices() {
   section.append(
     records("payments"),
     complete,
+    marketPanel(),
     records("prices"),
     pricePanel(),
     el(
@@ -766,7 +1012,7 @@ function paymentsAndPrices() {
       el(
         "p",
         {},
-        "Gold and silver prices require dated evidence. Monthly averages remain reference-only.",
+        "Dated metal quotes apply to their effective date. Monthly averages are available in the annual estimate.",
       ),
       ordinal(localDate()) - ordinal(meta.last) > 10
         ? el(
@@ -935,7 +1181,11 @@ function startCalculation() {
       finish({
         error: "The calculation worker could not start in this browser.",
       });
-    active.postMessage({ model, dataset: bundled } satisfies WorkerRequest);
+    active.postMessage({
+      model,
+      dataset: bundled,
+      metals: activeMetals(),
+    } satisfies WorkerRequest);
   } catch (issue) {
     worker?.terminate();
     worker = undefined;

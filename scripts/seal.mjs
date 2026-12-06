@@ -43,6 +43,7 @@ const notices = [
   "Zod\n" + zodLicense,
   viteCore,
   "European Central Bank reference data, EXR.D.USD.EUR.SP00.A\nhttps://www.ecb.europa.eu/services/using-our-site/disclaimer/html/index.en.html",
+  "National Bank of Ukraine reference prices (transformed into EUR per gram)\nhttps://data.gov.ua/dataset/c0e4da17-2e98-4cfd-90c0-03f32a17189b\nhttps://creativecommons.org/licenses/by/4.0/",
 ]
   .map((notice) => notice.trim())
   .join("\n\n");

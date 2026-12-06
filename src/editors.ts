@@ -216,7 +216,10 @@ export function editor(
         fieldSelect("Evidence type", "basis", row.basis ?? "dated", [
           ["dated", "Quote for one date"],
           ["period", "Range verified throughout the period"],
-          ["monthly-average", "Monthly average · reference only"],
+          [
+            "monthly-average",
+            "Gold or silver monthly average · estimates only",
+          ],
         ]);
         fieldInput("Price source", "source", row.source ?? "", "text", true);
         fieldInput(
@@ -357,6 +360,11 @@ export function editor(
           "Confirmed valid Zakat for this obligation, including advance-payment conditions if applicable",
           row.confirmed ?? false,
         ),
+        toggle(
+          "approximate",
+          "The payment amount is approximate",
+          row.approximate ?? false,
+        ),
       );
       break;
   }
@@ -447,6 +455,15 @@ export function editor(
           });
           break;
         case "prices":
+          if (
+            get("basis") === "monthly-average" &&
+            (get("kind") === "usd" ||
+              get("from").slice(0, 7) !==
+                (get("to") || get("from")).slice(0, 7))
+          )
+            throw new Error(
+              "Enter a gold or silver average for dates within one calendar month.",
+            );
           onSave({
             id: newId,
             from: get("from"),
@@ -470,6 +487,7 @@ export function editor(
             unit: get("unit"),
             value: range("range"),
             confirmed: data.has("confirmed"),
+            approximate: data.has("approximate") || undefined,
           });
           break;
         }

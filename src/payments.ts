@@ -1,6 +1,16 @@
 import { civil, ordinal } from "./calendar";
 import type { Market } from "./market";
-import { add, band, union, UNKNOWN, ZERO, type Band } from "./quantity";
+import {
+  add,
+  band,
+  cappedCredit,
+  deduct,
+  factor,
+  union,
+  UNKNOWN,
+  ZERO,
+  type Band,
+} from "./quantity";
 import type { Payment, Pool, Save } from "./schema";
 
 type CreditLedger = {
@@ -10,7 +20,21 @@ type CreditLedger = {
   sources: Map<number, string[]>;
 };
 
-export function ledger(model: Save, pool: Pool, market: Market): CreditLedger {
+export function paymentAssessment(assessed: Band, currencyCredit: Band) {
+  const credit = factor(currencyCredit, 40n);
+  return {
+    assessed,
+    credited: cappedCredit(assessed, credit),
+    outstanding: deduct(assessed, credit),
+  };
+}
+
+export function ledger(
+  model: Save,
+  pool: Pool,
+  market: Market,
+  includeEstimates = false,
+): CreditLedger {
   const result: CreditLedger = {
     linked: new Map(),
     unallocated: ZERO,
@@ -62,10 +86,17 @@ export function ledger(model: Save, pool: Pool, market: Market): CreditLedger {
       payment.kind !== "unallocated" &&
       firstEligible === from &&
       lastEligible === to;
-    const amount: Band = {
-      lo: guaranteed ? translated.value.lo : 0n,
-      hi: translated.value.hi,
-    };
+    const amount: Band =
+      payment.approximate && !includeEstimates
+        ? UNKNOWN
+        : {
+            lo: guaranteed ? translated.value.lo : 0n,
+            hi: translated.value.hi,
+          };
+    if (payment.approximate && !includeEstimates)
+      result.issues.push(
+        "An approximate payment has no guaranteed credit amount.",
+      );
     if (due && due >= first && payment.kind !== "unallocated") {
       result.linked.set(due, add(result.linked.get(due) ?? ZERO, amount));
       result.sources.set(

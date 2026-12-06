@@ -44,6 +44,7 @@ test("complete English workflow, edit evidence, link a payment, chart and print"
     path: "test-results/desktop-light.png",
     fullPage: true,
   });
+  await page.getByRole("button", { name: "Advanced calculation" }).click();
   await page.getByLabel("First date").fill(START);
   await page.getByLabel("Reference date").fill(DUE);
   await page.getByLabel("Monetary Nisab").selectOption("gold");
@@ -287,7 +288,7 @@ test("runs as a standalone offline file and supports dark mode at a mobile width
   await page.getByRole("button", { name: "Dark theme" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(
-    page.getByRole("heading", { name: "Set your calculation period" }),
+    page.getByRole("heading", { name: "Choose the period" }),
   ).toBeVisible();
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth > window.innerWidth,
@@ -297,6 +298,22 @@ test("runs as a standalone offline file and supports dark mode at a mobile width
     path: "test-results/mobile-dark.png",
     fullPage: true,
   });
+  await fillAnnualPeriod(page);
+  await page
+    .getByLabel("How well do you know the amount?")
+    .selectOption("estimate");
+  await page.getByLabel("Savings or lower amount (EUR)").fill("8000");
+  await page.getByRole("button", { name: "Save savings" }).click();
+  await page.getByRole("button", { name: "Estimate", exact: true }).click();
+  await expect(page.locator(".total")).toHaveText("EUR 200.00");
+  await expect(
+    page.getByText(/Historical Nisab.*National Bank of Ukraine/),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth,
+    ),
+  ).toBe(false);
   await upload(page, example(fixed("8000")));
   await expect(page.getByRole("status")).toContainText("Save imported");
   await run(page);
@@ -307,4 +324,194 @@ test("runs as a standalone offline file and supports dark mode at a mobile width
   expect(external).toEqual([]);
   expect(errors).toEqual([]);
   await context.close();
+});
+
+async function annualPeriod(page: Page, known = false) {
+  await page.goto("/");
+  await fillAnnualPeriod(page, known);
+}
+
+async function fillAnnualPeriod(page: Page, known = false) {
+  await page.getByLabel("First date or year").fill(START);
+  await page.getByLabel("Review through").fill(DUE);
+  if (known) await page.getByLabel("Assessment dates").selectOption("known");
+  await page.getByRole("button", { name: "Continue to savings" }).click();
+  if (known) {
+    await page.getByLabel("Actual due date", { exact: true }).fill(DUE);
+    await page.getByRole("button", { name: "Add due date" }).click();
+  } else {
+    await page.getByRole("button", { name: "Edit savings for " + DUE }).click();
+  }
+}
+
+test("annual workflow estimates missing years with automatic Nisab and confirmed partial payment", async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  page.on("request", (request) => requests.push(request.url()));
+  await annualPeriod(page);
+  await page
+    .getByLabel("How well do you know the amount?")
+    .selectOption("estimate");
+  await page.getByLabel("Savings or lower amount (EUR)").fill("8000");
+  await page.getByRole("button", { name: "Save savings" }).click();
+  await page.getByRole("button", { name: "Continue to payments" }).click();
+  await expect(
+    page.getByText(/National Bank of Ukraine · dated reference quotes/),
+  ).toBeVisible();
+  await page.getByLabel("Assessment this payment covered").selectOption(DUE);
+  await page.getByLabel("Amount paid (EUR)").fill("25");
+  await page.getByLabel(/This was valid Zakat/).check();
+  await page.getByRole("button", { name: "Record payment" }).click();
+  await page.getByLabel(/I have accounted for all past payments/).check();
+  await page.getByRole("button", { name: "Save payment review" }).click();
+  await page.getByRole("button", { name: "Review estimate" }).click();
+  await expect(page.getByText("Estimated outstanding Zakat")).toBeVisible();
+  await expect(page.locator(".total")).toHaveText("EUR 175.00");
+  await expect(
+    page.getByText(/Historical Nisab.*National Bank of Ukraine/),
+  ).toBeVisible();
+  await expect(page.getByText("Payment credited EUR 25.00")).toBeVisible();
+  await page.screenshot({
+    path: "test-results/annual-result.png",
+    fullPage: true,
+  });
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator(".annual-audit")).toBeVisible();
+  expect((await page.pdf()).length).toBeGreaterThan(3000);
+  expect(requests.filter((entry) => /^https?:/.test(entry))).toEqual([
+    "http://127.0.0.1:4173/",
+  ]);
+});
+
+test("known due dates with an exact balance round trip and preserve missing entries", async ({
+  page,
+}) => {
+  await annualPeriod(page, true);
+  await page.getByRole("button", { name: "Estimate", exact: true }).click();
+  await expect(page.getByText("More information is needed")).toBeVisible();
+  await expect(page.getByText(/Enter the savings you remember/)).toBeVisible();
+  await page.getByRole("button", { name: "Savings", exact: true }).click();
+  await page.getByRole("button", { name: "Edit savings for " + DUE }).click();
+  await page
+    .getByLabel("How well do you know the amount?")
+    .selectOption("exact");
+  await page.getByLabel("Savings or lower amount (EUR)").fill("10000");
+  await page.getByRole("button", { name: "Save savings" }).click();
+  await page.getByRole("button", { name: "Continue to payments" }).click();
+  await page.getByLabel(/I have accounted for all past payments/).check();
+  await page.getByRole("button", { name: "Save payment review" }).click();
+  await page.getByRole("button", { name: "Review estimate" }).click();
+  await expect(
+    page.getByText("Outstanding Zakat for your confirmed dates"),
+  ).toBeVisible();
+  await expect(page.locator(".total")).toHaveText("EUR 250.00");
+  const file = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export save" }).click();
+  const saved = JSON.parse(await readFile(await (await file).path(), "utf8"));
+  expect(saved.annual.rows).toHaveLength(1);
+  expect(saved.metalDataset).toMatch(/^[a-f0-9]{64}$/);
+  expect(saved.prices).toHaveLength(0);
+  await upload(page, saved);
+  await page.getByRole("button", { name: "Estimate", exact: true }).click();
+  await expect(page.locator(".total")).toHaveText("EUR 250.00");
+});
+
+test("can load official monthly workbook and preserves the last valid data after a failed update", async ({
+  page,
+}) => {
+  const path = process.env.ZAKAT_PINK_WORKBOOK;
+  test.skip(
+    !path,
+    "Set ZAKAT_PINK_WORKBOOK to an original World Bank Monthly Prices workbook.",
+  );
+  await annualPeriod(page);
+  await page
+    .getByLabel("How well do you know the amount?")
+    .selectOption("range");
+  await page.getByLabel("Savings or lower amount (EUR)").fill("7000");
+  await page.getByLabel("Highest amount (EUR)").fill("9000");
+  await page.getByRole("button", { name: "Save savings" }).click();
+  await page.getByRole("button", { name: "Continue to payments" }).click();
+  await page.getByText("Other price sources", { exact: true }).click();
+  await page
+    .getByLabel("Load metal data", { exact: true })
+    .setInputFiles(path!);
+  await expect(
+    page.getByText(/World Bank Pink Sheet · monthly averages for estimates/),
+  ).toBeVisible();
+  await page.getByLabel("Load metal data", { exact: true }).setInputFiles({
+    name: "bad.json",
+    mimeType: "application/json",
+    buffer: Buffer.from("{}"),
+  });
+  await expect(page.getByRole("alert").first()).toBeVisible();
+  await expect(
+    page.getByText(/World Bank Pink Sheet · monthly averages for estimates/),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Review estimate" }).click();
+  await expect(
+    page.getByText(/Estimated Nisab.*monthly average 2025-06/),
+  ).toBeVisible();
+  await expect(page.locator(".estimate-range")).toContainText(
+    "EUR 175.00 to EUR 225.00",
+  );
+});
+
+test("loads CBAR effective dates and restores bundled prices on request", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Payments and Nisab" }).click();
+  await page.getByText("Other price sources", { exact: true }).click();
+  const raw = Buffer.from(
+    '<ValCurs Date="04.12.2026"><ValType>' +
+      '<Valute Code="XAU"><Nominal>1 t.u.</Nominal><Value>6244.712</Value></Valute>' +
+      '<Valute Code="XAG"><Nominal>1 t.u.</Nominal><Value>75.1937</Value></Valute>' +
+      '<Valute Code="EUR"><Nominal>1</Nominal><Value>1.8383</Value></Valute>' +
+      "</ValType></ValCurs>",
+  );
+  await page.getByLabel("Load metal data", { exact: true }).setInputFiles([
+    { name: "04.12.2026.xml", mimeType: "application/xml", buffer: raw },
+    { name: "05.12.2026.xml", mimeType: "application/xml", buffer: raw },
+  ]);
+  await expect(
+    page.getByText(
+      /Central Bank of Azerbaijan · dated reference quotes · 2026-12-04 to 2026-12-04 · 1 records/,
+    ),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Use bundled daily prices" }).click();
+  await expect(
+    page.getByText(/National Bank of Ukraine · dated reference quotes/),
+  ).toBeVisible();
+});
+
+test("asks when Nisab recovered and can record that it remained below the threshold", async ({
+  page,
+}) => {
+  await annualPeriod(page);
+  await page
+    .getByText("Periods when savings fell below Nisab", { exact: true })
+    .click();
+  await page.getByLabel("Fell below Nisab", { exact: true }).fill("2025-03-01");
+  await page
+    .getByRole("button", { name: "Add interruption", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Estimate", exact: true }).click();
+  await expect(page.getByText("More information is needed")).toBeVisible();
+  await expect(
+    page.getByText(/Enter when savings reached Nisab again after 2025-03-01/),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Savings", exact: true }).click();
+  await page.getByRole("button", { name: "Remove interruption" }).click();
+  await page
+    .getByText("Periods when savings fell below Nisab", { exact: true })
+    .click();
+  await page.getByLabel("Fell below Nisab", { exact: true }).fill("2025-03-01");
+  await page.getByLabel(/Savings stayed below Nisab through/).check();
+  await page
+    .getByRole("button", { name: "Add interruption", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Estimate", exact: true }).click();
+  await expect(page.locator(".total")).toHaveText("EUR 0.00");
 });

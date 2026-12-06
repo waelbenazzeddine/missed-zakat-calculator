@@ -14,11 +14,12 @@ import {
   ZERO,
   type Band,
 } from "./quantity";
-import type { Market, Quote } from "./market";
+import { NISAB_MASS, type Market, type Quote } from "./market";
 
 export type DayEvidence = {
   wealth: Band;
   threshold: Quote;
+  periodThreshold?: Quote;
   continuous: boolean;
   required: boolean;
   method: string[];
@@ -88,7 +89,7 @@ export function evidence(
     const day = civil(start + index);
     const kind = metal(pool);
     const fixed = kind && {
-      band: point((kind === "gold" ? 85n : 595n) * SCALE),
+      band: point(NISAB_MASS[kind] * SCALE),
       continuous: true,
       provenance: ["Pure " + kind + " mass"],
       missing: false,
@@ -107,6 +108,7 @@ export function evidence(
   const errors = new Set<string>();
   const missing = new Set<string>();
   const unresolved = new Set<string>();
+  let relaxedValuation = false;
   const indexOf = (date: string) => ordinal(date) - start;
   const inPeriod = (index: number) => index >= 0 && index < count;
   function overlap(
@@ -129,11 +131,21 @@ export function evidence(
     overlap(row.from, row.to, (day) => {
       day.wealth = intersect(day.wealth, amount);
       day.method.push("Period-wide wealth constraint");
-      day.continuous ||=
-        day.threshold.continuous &&
-        day.threshold.band.hi !== null &&
-        amount.lo >= day.threshold.band.hi;
     });
+    for (
+      let i = Math.max(0, indexOf(row.from));
+      i <= Math.min(count - 1, indexOf(row.to));
+      i++
+    ) {
+      const day = days[i];
+      const threshold = (day.periodThreshold ??= metal(pool)
+        ? day.threshold
+        : market.nisab(civil(start + i), true));
+      day.continuous ||=
+        threshold.continuous &&
+        threshold.band.hi !== null &&
+        amount.lo >= threshold.band.hi;
+    }
   }
   for (const row of model.continuity.filter(
     (item) => item.poolId === pool.id,
@@ -204,6 +216,9 @@ export function evidence(
         continue;
       }
       sum = add(sum, value.band);
+      relaxedValuation ||= Boolean(
+        value.provenance.length && value.band.lo !== value.band.hi,
+      );
       day.sources.push(...value.provenance);
       if (value.missing)
         missing.add(
@@ -298,7 +313,10 @@ export function evidence(
     errors: [...errors].sort(),
     missing: [...missing].sort(),
     unresolved: [...unresolved].sort(),
-    links: links.size,
+    relaxedFlows: [...links.keys()].some((i) =>
+      [days[i - 1], days[i]].some((day) => day.wealth.lo !== day.wealth.hi),
+    ),
+    relaxedValuation,
     unknownWealth,
   };
 }

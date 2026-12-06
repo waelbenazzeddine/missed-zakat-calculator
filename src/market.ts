@@ -5,7 +5,9 @@ import {
   factor,
   intersect,
   min,
+  OUNCE,
   point,
+  ratio,
   SCALE,
   ticks,
   UNKNOWN,
@@ -29,9 +31,41 @@ export interface Quote {
   provenance: string[];
   missing: boolean;
   continuous: boolean;
+  approximate?: boolean;
 }
 
-export function market(input: Save, data: FxDataset) {
+export interface MetalDataset {
+  version: string;
+  source: string;
+  frequency: "daily" | "monthly";
+  unit: "eur-gram" | "usd-ounce";
+  observations: readonly (readonly [
+    string,
+    string | null,
+    string | null,
+    (string | null)?,
+    (string | null)?,
+  ])[];
+}
+
+export const NISAB_MASS = { gold: 85n, silver: 595n };
+
+export function priceConflict(input: Save) {
+  const entries = input.prices
+    .filter((entry) => entry.basis !== "monthly-average")
+    .map((entry) => ({ ...entry, amount: band(entry.value) }));
+  for (const [index, row] of entries.entries()) {
+    for (let i = index + 1; i < entries.length; i++) {
+      const other = entries[i];
+      if (other.kind !== row.kind || other.to < row.from || row.to < other.from)
+        continue;
+      if (row.amount.hi! < other.amount.lo || other.amount.hi! < row.amount.lo)
+        return "Overlapping " + row.kind + " price evidence is contradictory.";
+    }
+  }
+}
+
+export function market(input: Save, data: FxDataset, metals?: MetalDataset) {
   const prices = input.prices
     .filter((entry) => entry.basis !== "monthly-average")
     .map((entry) => ({ ...entry, amount: band(entry.value) }));
@@ -41,6 +75,12 @@ export function market(input: Save, data: FxDataset) {
       .map((row) => [row.kind + row.from, row]),
   );
   const periods = prices.filter((row) => row.basis === "period");
+  const manualMonths = input.prices.filter(
+    (entry) =>
+      entry.basis === "monthly-average" &&
+      entry.from.slice(0, 7) === entry.to.slice(0, 7),
+  );
+  const metalRows = new Map(metals?.observations.map((row) => [row[0], row]));
   const fx = new Map(
     data.observations.map(([day, value]) => [day, ticks(value)]),
   );
@@ -57,14 +97,15 @@ export function market(input: Save, data: FxDataset) {
     ],
   });
 
-  function quote(kind: PriceKind, day: string): Quote {
-    const key = kind + day;
+  function quote(kind: PriceKind, day: string, periodOnly = false): Quote {
+    const datedKey = kind + day;
+    const key = periodOnly ? "period:" + datedKey : datedKey;
     const cached = cache.get(key);
     if (cached) return cached;
     const rows = periods.filter(
       (row) => row.kind === kind && row.from <= day && day <= row.to,
     );
-    const onDay = dated.get(key);
+    const onDay = periodOnly ? undefined : dated.get(datedKey);
     if (onDay) rows.push(onDay);
     let result: Quote;
     if (rows.length) {
@@ -84,9 +125,9 @@ export function market(input: Save, data: FxDataset) {
           )
           .sort(),
         missing: false,
-        continuous: rows.some((row) => row.basis === "period"),
+        continuous: periodOnly,
       };
-    } else if (kind === "usd") {
+    } else if (kind === "usd" && !periodOnly) {
       let observed = day;
       let rate = fx.get(day);
       if (!rate && input.policy.fx === "closure-reference") {
@@ -113,32 +154,40 @@ export function market(input: Save, data: FxDataset) {
           }
         : missing(kind, day);
     } else {
-      result = missing(kind, day);
+      result =
+        kind !== "usd" && !periodOnly && metals?.frequency === "daily"
+          ? metalQuote(kind, day)
+          : missing(kind, day);
     }
     cache.set(key, result);
     return result;
   }
 
-  function nisab(day: string): Quote {
-    const gold =
-      input.policy.nisab !== "silver" ? quote("gold", day) : undefined;
-    const silver =
-      input.policy.nisab !== "gold" ? quote("silver", day) : undefined;
+  function nisab(day: string, periodOnly = false, estimate = false): Quote {
+    const lookup = (kind: "gold" | "silver") =>
+      estimate ? estimateQuote(kind, day) : quote(kind, day, periodOnly);
+    const gold = input.policy.nisab !== "silver" ? lookup("gold") : undefined;
+    const silver = input.policy.nisab !== "gold" ? lookup("silver") : undefined;
     if (gold && silver) {
-      const a = factor(gold.band, 85n);
-      const b = factor(silver.band, 595n);
+      const a = factor(gold.band, NISAB_MASS.gold);
+      const b = factor(silver.band, NISAB_MASS.silver);
+      const conflict = [a, b].find(({ lo, hi }) => hi !== null && hi < lo);
       return {
-        band: {
+        band: conflict ?? {
           lo: min(a.lo, b.lo),
           hi: a.hi === null ? b.hi : b.hi === null ? a.hi : min(a.hi, b.hi),
         },
-        provenance: [...gold.provenance, ...silver.provenance],
+        provenance: [...new Set([...gold.provenance, ...silver.provenance])],
         missing: gold.missing || silver.missing,
         continuous: gold.continuous && silver.continuous,
+        approximate: gold.approximate || silver.approximate,
       };
     }
     const single = (gold ?? silver)!;
-    return { ...single, band: factor(single.band, gold ? 85n : 595n) };
+    return {
+      ...single,
+      band: factor(single.band, NISAB_MASS[gold ? "gold" : "silver"]),
+    };
   }
 
   function dollarsToEur(value: Band, day: string) {
@@ -157,6 +206,61 @@ export function market(input: Save, data: FxDataset) {
               : (value.hi * SCALE + lo - 1n) / lo,
       },
     };
+  }
+
+  function metalQuote(kind: "gold" | "silver", day: string): Quote {
+    const monthly = metals?.frequency === "monthly";
+    const key = monthly ? day.slice(0, 7) : day;
+    const row = metalRows.get(key);
+    const index = kind === "gold" ? 1 : 2;
+    const value = row?.[index];
+    if (!value) return missing(kind, day);
+    let price: Band = {
+      lo: ticks(value),
+      hi: ticks(row?.[index + 2] ?? value),
+    };
+    const provenance = [
+      metals!.source +
+        " · " +
+        (monthly ? "monthly average " : "dated reference ") +
+        key,
+    ];
+    if (metals?.unit === "usd-ounce") {
+      const eur = dollarsToEur(ratio(price, SCALE, OUNCE), day);
+      if (eur.missing)
+        return { ...eur, provenance: [...provenance, ...eur.provenance] };
+      price = eur.band;
+      provenance.push(...eur.provenance);
+    }
+    return {
+      band: price,
+      missing: false,
+      continuous: false,
+      approximate: monthly,
+      provenance,
+    };
+  }
+
+  function estimateQuote(kind: "gold" | "silver", day: string): Quote {
+    const direct = quote(kind, day);
+    if (!direct.missing) return direct;
+    const rows = manualMonths.filter(
+      (row) => row.kind === kind && row.from <= day && day <= row.to,
+    );
+    if (rows.length)
+      return {
+        band: rows.reduce(
+          (value, row) => intersect(value, band(row.value)),
+          UNKNOWN,
+        ),
+        missing: false,
+        continuous: false,
+        approximate: true,
+        provenance: rows.map(
+          (row) => row.source + " · monthly average " + row.from.slice(0, 7),
+        ),
+      };
+    return metals?.frequency === "monthly" ? metalQuote(kind, day) : direct;
   }
   return { quote, nisab, dollarsToEur };
 }
