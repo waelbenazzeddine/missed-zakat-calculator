@@ -1,0 +1,524 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-06T19:54:10.680Z",
+  "title": "Design System: Taharri",
+  "extensions": {
+    "colorMeta": {
+      "slate": {
+        "role": "primary",
+        "displayName": "Slate",
+        "tonalRamp": [
+          "oklch(16% 0.0159 267.3)",
+          "oklch(27% 0.0306 267.3)",
+          "oklch(38% 0.0430 267.3)",
+          "oklch(49% 0.0555 267.3)",
+          "oklch(60% 0.0566 267.3)",
+          "oklch(71% 0.0476 267.3)",
+          "oklch(82% 0.0323 267.3)",
+          "oklch(95% 0.0125 267.3)"
+        ]
+      },
+      "midnight": {
+        "role": "secondary",
+        "displayName": "Midnight",
+        "tonalRamp": [
+          "oklch(16% 0.0094 269.0)",
+          "oklch(27% 0.0181 269.0)",
+          "oklch(38% 0.0254 269.0)",
+          "oklch(49% 0.0328 269.0)",
+          "oklch(60% 0.0335 269.0)",
+          "oklch(71% 0.0281 269.0)",
+          "oklch(82% 0.0191 269.0)",
+          "oklch(95% 0.0074 269.0)"
+        ]
+      },
+      "brown": {
+        "role": "secondary",
+        "displayName": "Brown",
+        "tonalRamp": [
+          "oklch(16% 0.0219 48.1)",
+          "oklch(27% 0.0422 48.1)",
+          "oklch(38% 0.0594 48.1)",
+          "oklch(49% 0.0766 48.1)",
+          "oklch(60% 0.0782 48.1)",
+          "oklch(71% 0.0657 48.1)",
+          "oklch(82% 0.0445 48.1)",
+          "oklch(95% 0.0172 48.1)"
+        ]
+      },
+      "stone": {
+        "role": "neutral",
+        "displayName": "Stone",
+        "tonalRamp": [
+          "oklch(16% 0.0052 78.2)",
+          "oklch(27% 0.0100 78.2)",
+          "oklch(38% 0.0141 78.2)",
+          "oklch(49% 0.0182 78.2)",
+          "oklch(60% 0.0186 78.2)",
+          "oklch(71% 0.0156 78.2)",
+          "oklch(82% 0.0106 78.2)",
+          "oklch(95% 0.0041 78.2)"
+        ]
+      },
+      "ivory": {
+        "role": "neutral",
+        "displayName": "Ivory",
+        "tonalRamp": [
+          "oklch(16% 0.0037 82.4)",
+          "oklch(27% 0.0071 82.4)",
+          "oklch(38% 0.0100 82.4)",
+          "oklch(49% 0.0128 82.4)",
+          "oklch(60% 0.0131 82.4)",
+          "oklch(71% 0.0110 82.4)",
+          "oklch(82% 0.0075 82.4)",
+          "oklch(95% 0.0029 82.4)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "tonalRamp": [
+          "oklch(16% 0.0005 106.6)",
+          "oklch(27% 0.0010 106.6)",
+          "oklch(38% 0.0015 106.6)",
+          "oklch(49% 0.0019 106.6)",
+          "oklch(60% 0.0019 106.6)",
+          "oklch(71% 0.0016 106.6)",
+          "oklch(82% 0.0011 106.6)",
+          "oklch(95% 0.0004 106.6)"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Field Surface",
+        "tonalRamp": [
+          "oklch(16% 0.0016 84.6)",
+          "oklch(27% 0.0031 84.6)",
+          "oklch(38% 0.0043 84.6)",
+          "oklch(49% 0.0056 84.6)",
+          "oklch(60% 0.0057 84.6)",
+          "oklch(71% 0.0048 84.6)",
+          "oklch(82% 0.0032 84.6)",
+          "oklch(95% 0.0013 84.6)"
+        ]
+      },
+      "panel": {
+        "role": "neutral",
+        "displayName": "Context Panel",
+        "tonalRamp": [
+          "oklch(16% 0.0050 81.3)",
+          "oklch(27% 0.0096 81.3)",
+          "oklch(38% 0.0135 81.3)",
+          "oklch(49% 0.0174 81.3)",
+          "oklch(60% 0.0177 81.3)",
+          "oklch(71% 0.0149 81.3)",
+          "oklch(82% 0.0101 81.3)",
+          "oklch(95% 0.0039 81.3)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted Ink",
+        "tonalRamp": [
+          "oklch(16% 0.0030 78.2)",
+          "oklch(27% 0.0058 78.2)",
+          "oklch(38% 0.0081 78.2)",
+          "oklch(49% 0.0105 78.2)",
+          "oklch(60% 0.0107 78.2)",
+          "oklch(71% 0.0090 78.2)",
+          "oklch(82% 0.0061 78.2)",
+          "oklch(95% 0.0023 78.2)"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Divider",
+        "tonalRamp": [
+          "oklch(16% 0.0058 77.3)",
+          "oklch(27% 0.0111 77.3)",
+          "oklch(38% 0.0157 77.3)",
+          "oklch(49% 0.0202 77.3)",
+          "oklch(60% 0.0206 77.3)",
+          "oklch(71% 0.0173 77.3)",
+          "oklch(82% 0.0117 77.3)",
+          "oklch(95% 0.0045 77.3)"
+        ]
+      },
+      "control-line": {
+        "role": "neutral",
+        "displayName": "Control Border",
+        "tonalRamp": [
+          "oklch(16% 0.0065 72.0)",
+          "oklch(27% 0.0126 72.0)",
+          "oklch(38% 0.0178 72.0)",
+          "oklch(49% 0.0229 72.0)",
+          "oklch(60% 0.0234 72.0)",
+          "oklch(71% 0.0196 72.0)",
+          "oklch(82% 0.0133 72.0)",
+          "oklch(95% 0.0051 72.0)"
+        ]
+      },
+      "accent-soft": {
+        "role": "neutral",
+        "displayName": "Soft Slate",
+        "tonalRamp": [
+          "oklch(16% 0.0019 286.3)",
+          "oklch(27% 0.0036 286.3)",
+          "oklch(38% 0.0051 286.3)",
+          "oklch(49% 0.0066 286.3)",
+          "oklch(60% 0.0067 286.3)",
+          "oklch(71% 0.0056 286.3)",
+          "oklch(82% 0.0038 286.3)",
+          "oklch(95% 0.0015 286.3)"
+        ]
+      },
+      "warning": {
+        "role": "tertiary",
+        "displayName": "Warning",
+        "tonalRamp": [
+          "oklch(16% 0.0336 26.4)",
+          "oklch(27% 0.0648 26.4)",
+          "oklch(38% 0.0912 26.4)",
+          "oklch(49% 0.1176 26.4)",
+          "oklch(60% 0.1200 26.4)",
+          "oklch(71% 0.1008 26.4)",
+          "oklch(82% 0.0684 26.4)",
+          "oklch(95% 0.0264 26.4)"
+        ]
+      },
+      "chart-warm": {
+        "role": "tertiary",
+        "displayName": "Warm Chart Line",
+        "tonalRamp": [
+          "oklch(16% 0.0222 44.9)",
+          "oklch(27% 0.0428 44.9)",
+          "oklch(38% 0.0603 44.9)",
+          "oklch(49% 0.0777 44.9)",
+          "oklch(60% 0.0793 44.9)",
+          "oklch(71% 0.0666 44.9)",
+          "oklch(82% 0.0452 44.9)",
+          "oklch(95% 0.0174 44.9)"
+        ]
+      },
+      "dark-bg": {
+        "role": "neutral",
+        "displayName": "Dark Canvas",
+        "tonalRamp": [
+          "oklch(16% 0.0034 270.8)",
+          "oklch(27% 0.0066 270.8)",
+          "oklch(38% 0.0093 270.8)",
+          "oklch(49% 0.0120 270.8)",
+          "oklch(60% 0.0122 270.8)",
+          "oklch(71% 0.0103 270.8)",
+          "oklch(82% 0.0070 270.8)",
+          "oklch(95% 0.0027 270.8)"
+        ]
+      },
+      "dark-surface": {
+        "role": "neutral",
+        "displayName": "Dark Field Surface",
+        "tonalRamp": [
+          "oklch(16% 0.0055 267.9)",
+          "oklch(27% 0.0106 267.9)",
+          "oklch(38% 0.0149 267.9)",
+          "oklch(49% 0.0192 267.9)",
+          "oklch(60% 0.0195 267.9)",
+          "oklch(71% 0.0164 267.9)",
+          "oklch(82% 0.0111 267.9)",
+          "oklch(95% 0.0043 267.9)"
+        ]
+      },
+      "dark-panel": {
+        "role": "neutral",
+        "displayName": "Dark Context Panel",
+        "tonalRamp": [
+          "oklch(16% 0.0071 265.4)",
+          "oklch(27% 0.0137 265.4)",
+          "oklch(38% 0.0193 265.4)",
+          "oklch(49% 0.0250 265.4)",
+          "oklch(60% 0.0255 265.4)",
+          "oklch(71% 0.0214 265.4)",
+          "oklch(82% 0.0145 265.4)",
+          "oklch(95% 0.0056 265.4)"
+        ]
+      },
+      "dark-muted": {
+        "role": "neutral",
+        "displayName": "Dark Muted Ink",
+        "tonalRamp": [
+          "oklch(16% 0.0034 334.1)",
+          "oklch(27% 0.0066 334.1)",
+          "oklch(38% 0.0093 334.1)",
+          "oklch(49% 0.0120 334.1)",
+          "oklch(60% 0.0122 334.1)",
+          "oklch(71% 0.0102 334.1)",
+          "oklch(82% 0.0070 334.1)",
+          "oklch(95% 0.0027 334.1)"
+        ]
+      },
+      "dark-line": {
+        "role": "neutral",
+        "displayName": "Dark Divider",
+        "tonalRamp": [
+          "oklch(16% 0.0071 270.8)",
+          "oklch(27% 0.0138 270.8)",
+          "oklch(38% 0.0194 270.8)",
+          "oklch(49% 0.0250 270.8)",
+          "oklch(60% 0.0255 270.8)",
+          "oklch(71% 0.0214 270.8)",
+          "oklch(82% 0.0145 270.8)",
+          "oklch(95% 0.0056 270.8)"
+        ]
+      },
+      "dark-control-line": {
+        "role": "neutral",
+        "displayName": "Dark Control Border",
+        "tonalRamp": [
+          "oklch(16% 0.0089 270.2)",
+          "oklch(27% 0.0171 270.2)",
+          "oklch(38% 0.0240 270.2)",
+          "oklch(49% 0.0310 270.2)",
+          "oklch(60% 0.0316 270.2)",
+          "oklch(71% 0.0266 270.2)",
+          "oklch(82% 0.0180 270.2)",
+          "oklch(95% 0.0070 270.2)"
+        ]
+      },
+      "dark-accent": {
+        "role": "primary",
+        "displayName": "Pale Slate",
+        "tonalRamp": [
+          "oklch(16% 0.0134 268.4)",
+          "oklch(27% 0.0259 268.4)",
+          "oklch(38% 0.0364 268.4)",
+          "oklch(49% 0.0470 268.4)",
+          "oklch(60% 0.0479 268.4)",
+          "oklch(71% 0.0402 268.4)",
+          "oklch(82% 0.0273 268.4)",
+          "oklch(95% 0.0105 268.4)"
+        ]
+      },
+      "dark-accent-soft": {
+        "role": "neutral",
+        "displayName": "Dark Soft Slate",
+        "tonalRamp": [
+          "oklch(16% 0.0129 265.8)",
+          "oklch(27% 0.0249 265.8)",
+          "oklch(38% 0.0351 265.8)",
+          "oklch(49% 0.0453 265.8)",
+          "oklch(60% 0.0462 265.8)",
+          "oklch(71% 0.0388 265.8)",
+          "oklch(82% 0.0263 265.8)",
+          "oklch(95% 0.0102 265.8)"
+        ]
+      },
+      "dark-accent-ink": {
+        "role": "neutral",
+        "displayName": "Dark Accent Ink",
+        "tonalRamp": [
+          "oklch(16% 0.0113 265.1)",
+          "oklch(27% 0.0218 265.1)",
+          "oklch(38% 0.0307 265.1)",
+          "oklch(49% 0.0396 265.1)",
+          "oklch(60% 0.0404 265.1)",
+          "oklch(71% 0.0339 265.1)",
+          "oklch(82% 0.0230 265.1)",
+          "oklch(95% 0.0089 265.1)"
+        ]
+      },
+      "dark-warning": {
+        "role": "tertiary",
+        "displayName": "Dark Warning",
+        "tonalRamp": [
+          "oklch(16% 0.0241 29.6)",
+          "oklch(27% 0.0465 29.6)",
+          "oklch(38% 0.0654 29.6)",
+          "oklch(49% 0.0844 29.6)",
+          "oklch(60% 0.0861 29.6)",
+          "oklch(71% 0.0723 29.6)",
+          "oklch(82% 0.0491 29.6)",
+          "oklch(95% 0.0189 29.6)"
+        ]
+      },
+      "dark-chart-warm": {
+        "role": "tertiary",
+        "displayName": "Dark Warm Chart Line",
+        "tonalRamp": [
+          "oklch(16% 0.0186 46.3)",
+          "oklch(27% 0.0359 46.3)",
+          "oklch(38% 0.0506 46.3)",
+          "oklch(49% 0.0652 46.3)",
+          "oklch(60% 0.0665 46.3)",
+          "oklch(71% 0.0559 46.3)",
+          "oklch(82% 0.0379 46.3)",
+          "oklch(95% 0.0146 46.3)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "body": {
+        "displayName": "Inter Body",
+        "purpose": "English and French forms, explanations and tables."
+      },
+      "body-ar": {
+        "displayName": "Arabic Body",
+        "purpose": "Arabic forms and report text with a more generous line height."
+      },
+      "headline": {
+        "displayName": "Calculator Heading",
+        "purpose": "The calculator title."
+      },
+      "title": {
+        "displayName": "Stage Title",
+        "purpose": "The heading for the current worksheet step."
+      },
+      "headline-compact": {
+        "displayName": "Compact Calculator Heading",
+        "purpose": "The calculator title at widths of 500px and below."
+      },
+      "title-compact": {
+        "displayName": "Compact Stage Title",
+        "purpose": "The worksheet step heading at widths of 500px and below."
+      },
+      "report-total": {
+        "displayName": "Report Total",
+        "purpose": "The upper end of the fluid estimate total scale."
+      },
+      "metadata": {
+        "displayName": "Metadata",
+        "purpose": "Secondary labels, inline help and compact save utilities."
+      },
+      "field-label": {
+        "displayName": "Field Label",
+        "purpose": "Visible text for a labeled form control."
+      },
+      "action": {
+        "displayName": "Action Label",
+        "purpose": "Primary, secondary and quiet button labels."
+      },
+      "step": {
+        "displayName": "Workflow Step",
+        "purpose": "The four workflow destinations."
+      }
+    },
+    "motion": [
+      {
+        "name": "primary-sweep",
+        "value": "22s ease-in-out infinite",
+        "purpose": "Move only the masthead gradient background. Pause on request, offscreen, or while the document is hidden. Remove with reduced motion."
+      },
+      {
+        "name": "control-transition",
+        "value": "150ms",
+        "purpose": "Ease changes to button fill and border. Remove with reduced motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "worksheet",
+        "value": "850px"
+      },
+      {
+        "name": "compact-shell",
+        "value": "780px"
+      },
+      {
+        "name": "stack-annual-rows",
+        "value": "520px"
+      },
+      {
+        "name": "mobile",
+        "value": "500px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Move through the worksheet with one clear action.",
+      "html": "<button class=\"ds-button-primary\" type=\"button\">Continue</button>",
+      "css": ".ds-button-primary { min-height: 43px; padding: 8px 13px; border: 1px solid var(--accent, #2e3a59); border-radius: 7px; color: var(--accent-ink, #fdfbf7); background: var(--accent, #2e3a59); font: 650 0.86rem/1.55 Inter, system-ui, sans-serif; cursor: pointer; transition: background 150ms, border-color 150ms; } .ds-button-primary:hover { filter: brightness(0.91); } .ds-button-primary:disabled { opacity: 0.6; cursor: default; } .ds-button-primary:focus-visible { outline: 2px solid var(--accent, #2e3a59); outline-offset: 4px; } @media (prefers-reduced-motion: reduce) { .ds-button-primary { transition: none; } }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Expose a utility action with a quiet border.",
+      "html": "<button class=\"ds-button-secondary\" type=\"button\">Export save</button>",
+      "css": ".ds-button-secondary { min-height: 44px; padding: 8px 13px; border: 1px solid var(--line, #c9c0b3); border-radius: 7px; color: var(--ink, #181817); background: var(--surface, #fdfbf7); font: 650 0.86rem/1.55 Inter, system-ui, sans-serif; cursor: pointer; transition: background 150ms, border-color 150ms; } .ds-button-secondary:hover { background: var(--accent-soft, #e9e9ee); border-color: var(--accent, #2e3a59); } .ds-button-secondary:disabled { opacity: 0.6; cursor: default; } .ds-button-secondary:focus-visible { outline: 2px solid var(--accent, #2e3a59); outline-offset: 4px; } @media (prefers-reduced-motion: reduce) { .ds-button-secondary { transition: none; } }"
+    },
+    {
+      "name": "Text Button",
+      "kind": "button",
+      "refersTo": "button-text",
+      "description": "Use a low-emphasis action in the footer.",
+      "html": "<button class=\"ds-button-text\" type=\"button\">Clear session</button>",
+      "css": ".ds-button-text { min-height: 44px; padding: 8px 13px; border: 1px solid transparent; border-radius: 7px; color: var(--ink, #181817); background: transparent; font: 650 0.86rem/1.55 Inter, system-ui, sans-serif; cursor: pointer; transition: background 150ms, border-color 150ms; } .ds-button-text:hover { background: var(--accent-soft, #e9e9ee); border-color: var(--accent, #2e3a59); } .ds-button-text:disabled { opacity: 0.6; cursor: default; } .ds-button-text:focus-visible { outline: 2px solid var(--accent, #2e3a59); outline-offset: 4px; } @media (prefers-reduced-motion: reduce) { .ds-button-text { transition: none; } }"
+    },
+    {
+      "name": "Date Field",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "Label a native date control and leave its editing direction LTR.",
+      "html": "<label class=\"ds-field\"><span>Review through</span><input class=\"ds-field-input\" type=\"date\" dir=\"ltr\" value=\"2025-03-19\"></label>",
+      "css": ".ds-field { display: flex; flex-direction: column; gap: 5px; color: var(--ink, #181817); font: 650 0.87rem/1.55 Inter, system-ui, sans-serif; } .ds-field-input { min-width: 0; min-height: 43px; padding: 8px 10px; border: 1px solid var(--control-line, #8d8275); border-radius: 7px; color: var(--ink, #181817); background: var(--surface, #fdfbf7); font: inherit; font-weight: 400; } .ds-field-input:focus-visible { outline: 2px solid var(--accent, #2e3a59); outline-offset: 4px; }"
+    },
+    {
+      "name": "Workflow Steps",
+      "kind": "nav",
+      "refersTo": "step",
+      "description": "Keep the four destinations above the worksheet and underline the current step.",
+      "html": "<nav class=\"ds-steps\" aria-label=\"Calculator steps\"><button class=\"ds-step\" aria-current=\"step\" type=\"button\">Period</button><button class=\"ds-step\" type=\"button\">Savings</button><button class=\"ds-step\" type=\"button\">Payments</button><button class=\"ds-step\" type=\"button\">Estimate</button></nav>",
+      "css": ".ds-steps { display: flex; gap: clamp(0.3rem, 2vw, 1.7rem); border-bottom: 1px solid var(--line, #c9c0b3); } .ds-step { min-height: 47px; padding: 8px 11px; border: 0; border-bottom: 3px solid transparent; background: transparent; color: var(--muted, #65615b); text-align: start; font: 650 0.9rem/1.55 Inter, system-ui, sans-serif; cursor: pointer; } .ds-step:hover { color: var(--ink, #181817); } .ds-step[aria-current=step] { color: var(--accent, #2e3a59); border-color: var(--accent, #2e3a59); font-weight: 740; } .ds-step:focus-visible { outline: 2px solid var(--accent, #2e3a59); outline-offset: 4px; } @media (max-width: 500px) { .ds-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.15rem; } .ds-step { padding-inline: 0.2rem; font-size: 0.78rem; line-height: 1.2; text-align: center; } }"
+    },
+    {
+      "name": "Editor Panel",
+      "kind": "card",
+      "refersTo": "editor",
+      "description": "Group the fields needed for one evidence entry.",
+      "html": "<section class=\"ds-editor\" aria-label=\"Savings evidence\"><h4 class=\"ds-editor-title\">Savings evidence</h4><label class=\"ds-editor-field\">Balance<input class=\"ds-editor-input\" inputmode=\"decimal\" dir=\"ltr\" value=\"12500\"></label></section>",
+      "css": ".ds-editor { padding: clamp(14px, 3vw, 24px); border: 1px solid var(--line, #c9c0b3); border-radius: 8px; color: var(--ink, #181817); background: var(--surface, #fdfbf7); font-family: Inter, system-ui, sans-serif; } .ds-editor-title { margin: 0 0 10px; font-size: 1rem; } .ds-editor-field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; font-size: 0.87rem; font-weight: 650; } .ds-editor-input { min-width: 0; min-height: 43px; padding: 8px 10px; border: 1px solid var(--control-line, #8d8275); border-radius: 7px; color: var(--ink, #181817); background: var(--surface, #fdfbf7); font: inherit; font-weight: 400; } .ds-editor-input:focus-visible { outline: 2px solid var(--accent, #2e3a59); outline-offset: 4px; }"
+    },
+    {
+      "name": "Review Context",
+      "kind": "card",
+      "refersTo": "review-context",
+      "description": "Keep the working first date, review-through date and nisab beside the assisted worksheet.",
+      "html": "<aside class=\"ds-review\"><h2 class=\"ds-review-title\">Review period</h2><dl class=\"ds-review-values\"><dt>Working first date</dt><dd><bdi>April 11, 2021</bdi></dd><dt>Review through</dt><dd><bdi>March 19, 2025</bdi></dd><dt>Monetary nisab</dt><dd>Lower of gold and silver</dd></dl></aside>",
+      "css": ".ds-review { padding: 0.9rem 1rem 1rem; border-block-start: 2px solid var(--brown, #9a664b); color: var(--ink, #181817); background: var(--panel, #efe8dc); font: 1rem/1.55 Inter, system-ui, sans-serif; } .ds-review-title { margin: 0; font-size: 1rem; line-height: 1.22; font-weight: 615; letter-spacing: -0.027em; } .ds-review-values { margin-block: 0.85rem 0; } .ds-review-values dt { color: var(--muted, #65615b); font-size: 0.8125rem; } .ds-review-values dd { margin-inline: 0; margin-block-end: 0.6rem; font-size: 0.875rem; font-weight: 600; font-variant-numeric: tabular-nums; } .ds-review-values dd:last-child { margin-block-end: 0; } @media (max-width: 850px) { .ds-review-values { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.6rem; } .ds-review-values dd { margin-block: 0; margin-inline-end: 0.75rem; } } @media (max-width: 500px) { .ds-review-values dd { margin-inline-end: 0.2rem; } }"
+    },
+    {
+      "name": "Status Notice",
+      "kind": "custom",
+      "refersTo": "notice",
+      "description": "Show a brief status message on a soft slate fill with an accent rule.",
+      "html": "<p class=\"ds-notice\" role=\"status\">Save imported. Review the evidence and policy.</p>",
+      "css": ".ds-notice { margin: 0 0 16px; padding: 11px 15px; border-inline-start: 2px solid var(--accent, #2e3a59); color: var(--ink, #181817); background: var(--accent-soft, #e9e9ee); font: 1rem/1.55 Inter, system-ui, sans-serif; }"
+    },
+    {
+      "name": "Assessment Table",
+      "kind": "custom",
+      "refersTo": "assessment-table",
+      "description": "Align the amounts while keeping the evidence for each date readable.",
+      "html": "<table class=\"ds-assessment\"><thead><tr><th scope=\"col\">Date</th><th scope=\"col\">Evidence</th><th scope=\"col\">Assessed</th></tr></thead><tbody><tr><th scope=\"row\"><bdi>March 19, 2025</bdi></th><td>Reported savings</td><td>312.50</td></tr></tbody></table>",
+      "css": ".ds-assessment { width: 100%; margin-top: 9px; border-collapse: collapse; text-align: start; color: var(--ink, #181817); background: var(--surface, #fdfbf7); font: 0.85rem/1.55 Inter, system-ui, sans-serif; font-variant-numeric: tabular-nums; } .ds-assessment th, .ds-assessment td { min-width: 0; padding: 0.7rem 0.55rem; border-bottom: 1px solid var(--line, #c9c0b3); vertical-align: top; overflow-wrap: anywhere; } .ds-assessment thead { background: var(--panel, #efe8dc); } .ds-assessment thead th:first-child { width: 21%; } .ds-assessment tr > :last-child { text-align: end; } .ds-assessment td:last-child { font-weight: 645; } @media (max-width: 500px) { .ds-assessment { font-size: 0.8rem; } .ds-assessment th, .ds-assessment td { padding-inline: 0.35rem; } }"
+    }
+  ],
+  "narrative": {
+    "northStar": "A worksheet with evidence in view.",
+    "overview": "Taharri (تحرّي) gives dates, assumptions and amounts a clear reading order. A compact, expressive masthead gives way to a quiet calculator with persistent workflow steps, restrained utility copy and visible report evidence.",
+    "keyCharacteristics": [
+      "Use the exact Incised Latin wordmark and Fold Arabic monogram from [the production identity assets](src/assets/identity). The masthead uses the ivory horizontal lockup. Use the ink lockup on light grounds and the Fold favicon on midnight.",
+      "Keep the lockup as approved artwork in every locale. Position it at the reading start and localize its alternative text."
+    ],
+    "rules": [],
+    "dos": [
+      "Do keep the keyboard skip link, visible two-pixel focus outlines and localized control names. Check text and control contrast in light and dark themes against WCAG 2.2 AA, including the masthead across its motion cycle. [WCAG 2.2](https://www.w3.org/TR/WCAG22/)",
+      "Do make assumptions, errors and next actions legible in plain language.",
+      "Do scope the Impeccable exceptions to approved Inter for UI text, approved Ivory for the brand canvas, and the Primary gradient animation on the masthead background. The gradient leaves labels and controls stationary and gives the reader control over motion."
+    ],
+    "donts": []
+  }
+}

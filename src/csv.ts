@@ -1,3 +1,4 @@
+import { diagnostic } from "./i18n";
 import { civil, isCivil, ordinal } from "./calendar";
 import { SCALE, ticks } from "./quantity";
 import { amount, saveSchema, type Save } from "./schema";
@@ -5,7 +6,7 @@ import { FILE_LIMIT } from "./storage";
 
 export function parseCsv(text: string): string[][] {
   if (new TextEncoder().encode(text).length > FILE_LIMIT)
-    throw new Error("CSV exceeds 4 MB.");
+    throw new Error(diagnostic("csv.csv_exceeds_mb"));
   const rows: string[][] = [];
   let row: string[] = [];
   let field = "";
@@ -40,17 +41,20 @@ export function parseCsv(text: string): string[][] {
     } else if (char === '"' && state === "plain" && !field.length)
       state = "quoted";
     else if (state === "closed" || char === '"')
-      throw new Error("Malformed quoted CSV field.");
+      throw new Error(diagnostic("csv.malformed_quoted_csv_field"));
     else field += char;
   }
-  if (state === "quoted") throw new Error("Unclosed quoted CSV field.");
+  if (state === "quoted")
+    throw new Error(diagnostic("csv.unclosed_quoted_csv_field"));
   if (row.length || field || state === "closed") endRow();
   if (
     rows.length < 2 ||
     new Set(rows[0]).size !== rows[0].length ||
     rows.some((entry) => entry.length !== rows[0].length)
   ) {
-    throw new Error("Use one header and consistent comma-separated columns.");
+    throw new Error(
+      diagnostic("csv.use_one_header_and_consistent_comma_separated"),
+    );
   }
   return rows;
 }
@@ -69,9 +73,7 @@ export function importPrices(
       (key) => !["date", "benchmark", "value", "upper"].includes(key),
     )
   ) {
-    throw new Error(
-      "Price CSV headers must be date, benchmark, and value, with optional upper.",
-    );
+    throw new Error(diagnostic("csv.price_csv_headers_must_be_date_benchmark"));
   }
   const [dateIndex, kindIndex, valueIndex, upperIndex] = [
     "date",
@@ -89,9 +91,7 @@ export function importPrices(
       !amount.safeParse(value).success
     ) {
       throw new Error(
-        "Invalid date, benchmark, or decimal on price CSV row " +
-          (index + 2) +
-          ".",
+        diagnostic("csv.invalid_date_benchmark_or_decimal_on_price", index + 2),
       );
     }
     return {
@@ -133,10 +133,10 @@ export function importTransactions(
     new Set([dateIndex, amountIndex, kindIndex]).size !== 3 ||
     Math.min(dateIndex, amountIndex, kindIndex) < 0
   )
-    throw new Error("Select three distinct CSV columns.");
+    throw new Error(diagnostic("csv.select_three_distinct_csv_columns"));
   const pool = model.pools.find((entry) => entry.id === config.poolId);
   if (!pool || pool.unit !== "EUR")
-    throw new Error("Import EUR transactions into an EUR pool.");
+    throw new Error(diagnostic("csv.import_eur_transactions_into_an_eur_pool"));
   if (
     !isCivil(config.from) ||
     !isCivil(config.to) ||
@@ -145,7 +145,7 @@ export function importTransactions(
     config.to > model.period.to
   )
     throw new Error(
-      "The transaction period and its previous-day opening must be within the calculation period.",
+      diagnostic("csv.the_transaction_period_and_its_previous_day"),
     );
   amount.parse(config.opening);
   const next = structuredClone(model);
@@ -158,22 +158,22 @@ export function importTransactions(
         row.date <= config.to,
     )
   )
-    throw new Error("The transaction period overlaps existing flow records.");
+    throw new Error(
+      diagnostic("csv.the_transaction_period_overlaps_existing_flow_records"),
+    );
   if (
     next.observations.some(
       (row) => row.poolId === pool.id && row.date === openingDate,
     )
   )
     throw new Error(
-      "An opening observation already exists. Review it before importing this reconstruction.",
+      diagnostic("csv.an_opening_observation_already_exists_review_it"),
     );
   for (const [index, fields] of records.entries()) {
     const date = fields[dateIndex];
     if (!isCivil(date) || date < config.from || date > config.to)
       throw new Error(
-        "CSV row " +
-          (index + 2) +
-          " is outside the stated period or has an invalid date.",
+        diagnostic("csv.csv_row_is_outside_the_stated_period", index + 2),
       );
     const raw = fields[amountIndex];
     const negative = raw.startsWith("-");
@@ -194,7 +194,7 @@ export function importTransactions(
       ].includes(category)
     ) {
       if ((category === "income" || category === "sale") && negative)
-        throw new Error("CSV inflows must be positive.");
+        throw new Error(diagnostic("csv.csv_inflows_must_be_positive"));
       if (
         ["expense", "acquisition", "debt-repayment", "zakat-paid"].includes(
           category,
@@ -202,11 +202,11 @@ export function importTransactions(
         !negative &&
         magnitude !== 0n
       )
-        throw new Error("CSV outflows must be negative.");
+        throw new Error(diagnostic("csv.csv_outflows_must_be_negative"));
       row.net += value;
     } else
       throw new Error(
-        "Unclassified transaction at CSV row " + (index + 2) + ".",
+        diagnostic("csv.unclassified_transaction_at_csv_row", index + 2),
       );
     trace.set(date, row);
   }

@@ -139,6 +139,44 @@ describe("historical date uncertainty", () => {
     });
     expect(comparison.impacts[0].impact).toBe(eur(200));
   });
+
+  it("rejects shifted schedules that would replace or duplicate an established Hawl", () => {
+    const input = model(START, "2025-06-29");
+    input.annual!.start = parseDateWindow("2024-07-07 to 2024-07-09");
+    input.annual!.rows = [
+      balance(DUE, "8000", true),
+      balance("2025-06-28", "12000"),
+    ];
+    input.annual!.assistance!.custom = { ...centralChoices, start: "late" };
+    input.payments = [credit(fixed("35"))];
+
+    const comparison = compareAnnual(input, bundled);
+    expect(comparison.central.report.total).toBe(eur(165));
+    expect(comparison.central.report.rows).toHaveLength(1);
+    expect(comparison.central.report.rows[0].credit).toBe(eur(35));
+    expect(comparison.custom?.report).toMatchObject({
+      status: "insufficient",
+      rows: [],
+      issues: [expect.stringContaining(DUE)],
+    });
+    expect(comparison.schedules).toMatchObject({ evaluated: 3, complete: 1 });
+    expect(comparison.lower).toBeUndefined();
+    expect(comparison.confirmed.report.total).toBe(eur(165));
+  });
+
+  it("accepts different starts with the same reported recovery and keeps its linked credit", () => {
+    const input = model();
+    input.annual!.start = parseDateWindow("2024-07-07 to 2024-07-09");
+    input.annual!.interruptions = [{ from: "2024-12-01", resumed: DUE }];
+    input.annual!.rows = [balance(second, "8000", true)];
+    input.payments = [{ ...credit(fixed("35"), second), due: second }];
+    const comparison = compareAnnual(input, bundled);
+    expect(comparison.schedules).toMatchObject({ evaluated: 3, complete: 3 });
+    expect(comparison.lower?.report.rows.map((row) => row.date)).toEqual([
+      second,
+    ]);
+    expect(comparison.higher?.report.total).toBe(eur(165));
+  });
 });
 
 describe("reconstruction and input dependencies", () => {

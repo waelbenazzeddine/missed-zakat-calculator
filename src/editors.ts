@@ -1,29 +1,46 @@
-import { button, el, field, select, toggle, valueInput } from "./dom";
-import type { Asset, Range, RowKey, Save } from "./schema";
+import { localDateLabel, localDecimal, t, tr } from "./i18n";
+import { button, el, field, formData, select, toggle, valueInput } from "./dom";
+import {
+  calculationCurrency,
+  type Asset,
+  type Range,
+  type RowKey,
+  type Save,
+} from "./schema";
 import { unknownRange, validationMessage } from "./storage";
 
-export const names: Record<RowKey, [string, string]> = {
-  pools: ["Wealth pools", "wealth pool"],
-  observations: ["Wealth observations", "observation"],
-  constraints: ["Period-wide limits", "period limit"],
-  continuity: ["Confirmed continuous eligibility", "eligibility period"],
-  events: ["Confirmed anniversaries", "confirmed anniversary"],
-  flows: ["Complete daily movements", "daily movement"],
-  prices: ["Historical price evidence", "price record"],
-  payments: ["Payment ledger", "payment"],
-};
-const categories = [
-  ["cash", "Cash and bank balances"],
-  ["gold", "Physical gold"],
-  ["silver", "Physical silver"],
-  ["shares", "Stocks and investments"],
-  ["trade", "Trade inventory"],
-  ["receivables", "Receivables"],
-  ["crypto", "Cryptoassets"],
-  ["other", "Other assets"],
-  ["personal", "Non-zakatable personal assets"],
-  ["interest", "Interest and excluded income"],
-] as const;
+export const names = (): Record<RowKey, [string, string]> => ({
+  pools: [t("editors.wealth_pools"), t("editors.wealth_pool")],
+  observations: [
+    t("editors.wealth_observations"),
+    tr("observation", "une observation", "سجل رصيد"),
+  ],
+  constraints: [t("editors.period_wide_limits"), t("editors.period_limit")],
+  continuity: [
+    t("editors.confirmed_continuous_eligibility"),
+    t("editors.eligibility_period"),
+  ],
+  events: [
+    t("editors.confirmed_anniversaries"),
+    t("editors.confirmed_anniversary"),
+  ],
+  flows: [t("editors.complete_daily_movements"), t("editors.daily_movement")],
+  prices: [t("editors.historical_price_evidence"), t("editors.price_record")],
+  payments: [t("editors.payment_ledger"), tr("payment", "un paiement", "دفعة")],
+});
+const categories = () =>
+  [
+    ["cash", t("editors.cash_and_bank_balances")],
+    ["gold", t("editors.physical_gold")],
+    ["silver", t("editors.physical_silver")],
+    ["shares", t("editors.stocks_and_investments")],
+    ["trade", t("editors.trade_inventory")],
+    ["receivables", t("editors.receivables")],
+    ["crypto", t("editors.cryptoassets")],
+    ["other", t("editors.other_assets")],
+    ["personal", t("editors.non_zakatable_personal_assets")],
+    ["interest", t("editors.interest_and_excluded_income")],
+  ] as const;
 type AnyRow = Save[RowKey][number];
 type Options = readonly (readonly [string, string])[];
 
@@ -35,24 +52,23 @@ function rangeInputs(prefix: string, title: string, amount: Range) {
     el(
       "div",
       { class: "fields two" },
-      field("Lower amount", valueInput(prefix + "Min", amount.min)),
-      field("Upper amount", valueInput(prefix + "Max", amount.max ?? "")),
+      field(t("editors.lower_amount"), valueInput(prefix + "Min", amount.min)),
+      field(
+        t("editors.upper_amount"),
+        valueInput(prefix + "Max", amount.max ?? ""),
+      ),
     ),
-    el(
-      "small",
-      {},
-      "Enter the same amount twice for an exact value. Blank upper amount means unknown.",
-    ),
+    el("small", {}, t("editors.enter_the_same_amount_twice_for_an")),
   );
 }
 function assetInputs(item: Asset, index: number) {
   const key = "a" + index;
-  const category = select(key + "Category", item.category, categories);
+  const category = select(key + "Category", item.category, categories());
   const unit = select(key + "Unit", item.unit, [
     ["EUR", "EUR"],
     ["USD", "USD"],
-    ["g", "Grams"],
-    ["oz", "Troy ounces"],
+    ["g", t("editors.grams")],
+    ["oz", t("editors.troy_ounces")],
   ]);
   category.addEventListener("change", () => {
     unit.value = ["gold", "silver"].includes(category.value) ? "g" : "EUR";
@@ -60,28 +76,28 @@ function assetInputs(item: Asset, index: number) {
   const box = el(
     "fieldset",
     { class: "asset", "data-index": String(index) },
-    el("legend", {}, "Asset"),
+    el("legend", {}, t("editors.asset")),
     el(
       "div",
       { class: "fields four" },
-      field("Asset category", category),
+      field(t("editors.asset_category"), category),
       field(
-        "Treatment",
+        t("editors.treatment"),
         select(key + "Treatment", item.treatment, [
-          ["unresolved", "Needs classification"],
-          ["include", "Include confirmed zakatable portion"],
-          ["exclude", "Exclude"],
+          ["unresolved", t("editors.needs_classification")],
+          ["include", t("editors.include_confirmed_zakatable_portion")],
+          ["exclude", t("editors.exclude")],
         ]),
       ),
-      field("Unit", unit),
+      field(t("editors.unit"), unit),
       field(
-        "Metal fineness (parts per 10,000)",
+        t("editors.metal_fineness_parts_per"),
         valueInput(key + "Fineness", String(item.fineness)),
       ),
     ),
-    rangeInputs(key, "Amount or gross metal weight", item.value),
-    field("Asset notes", valueInput(key + "Note", item.note)),
-    button("Remove asset", () => box.remove(), "text-button"),
+    rangeInputs(key, t("editors.amount_or_gross_metal_weight"), item.value),
+    field(t("editors.asset_notes"), valueInput(key + "Note", item.note)),
+    button(t("editors.remove_asset"), () => box.remove(), "text-button"),
   );
   return box;
 }
@@ -96,14 +112,35 @@ export function editor(
   const row: RowFields = model[key].find((item) => item.id === id) ?? {};
   const form = el("form", {
     class: "editor",
-    "aria-label": "Edit " + names[key][1],
+    "aria-label": t("editors.edit", names()[key][1]),
   });
-  const title = el("h4", {}, (id ? "Edit " : "Add ") + names[key][1]);
+  const title = el(
+    "h4",
+    {},
+    (id ? t("editors.edit_2") : t("editors.add")) + names()[key][1],
+  );
   const message = el("p", { class: "error", role: "alert" });
   const recurring = el("div", { class: "fields two" });
   const body = el("div", { class: "editor-body" });
   const assets = el("div", { class: "asset-list" });
   let nextAsset = 0;
+  const defaultAsset = (): Asset => ({
+    category: "cash",
+    treatment: "include",
+    unit: "EUR",
+    value: unknownRange(),
+    fineness: 10000,
+    note: "",
+  });
+  assets.addEventListener("restore-assets", (event) => {
+    const indexes = (event as CustomEvent<number[]>).detail;
+    assets.replaceChildren(
+      ...indexes.map((index) =>
+        assetInputs(row.assets?.[index] ?? defaultAsset(), index),
+      ),
+    );
+    nextAsset = Math.max(-1, ...indexes) + 1;
+  });
   const fieldInput = (
     label: string,
     name: string,
@@ -121,7 +158,7 @@ export function editor(
     String(row[key as keyof typeof row] ?? "");
   if (key !== "pools" && key !== "prices") {
     fieldSelect(
-      "Wealth pool",
+      t("editors.wealth_pool_2"),
       "pool",
       String(row.poolId ?? model.pools[0].id),
       model.pools.map((entry) => [entry.id, entry.name]),
@@ -129,25 +166,25 @@ export function editor(
   }
   switch (key) {
     case "pools":
-      fieldInput("Pool name", "name", row.name ?? "", "text", true);
-      fieldSelect("Assessment unit", "unit", row.unit ?? "EUR", [
-        ["EUR", "EUR · Monetary wealth"],
-        ["gold", "Pure gold grams"],
-        ["silver", "Pure silver grams"],
+      fieldInput(t("editors.pool_name"), "name", row.name ?? "", "text", true);
+      fieldSelect(t("editors.assessment_unit"), "unit", row.unit ?? "EUR", [
+        ["EUR", t("editors.eur_monetary_wealth")],
+        ["gold", t("editors.pure_gold_grams")],
+        ["silver", t("editors.pure_silver_grams")],
       ]);
       fieldSelect(
-        "Hawl at the start of the period",
+        t("editors.hawl_at_the_start_of_the_period"),
         "opening",
         row.opening ?? "unknown",
         [
-          ["unknown", "Unknown · may already be running"],
-          ["fresh", "Confirmed no active Hawl before the start"],
+          ["unknown", t("editors.unknown_may_already_be_running")],
+          ["fresh", t("editors.confirmed_no_active_hawl_before_the_start")],
         ],
       );
       break;
     case "observations":
       fieldInput(
-        "Observation date",
+        t("editors.observation_date"),
         "date",
         optionalDate("date") || model.period.from,
         "date",
@@ -156,7 +193,7 @@ export function editor(
       body.append(
         rangeInputs(
           "range",
-          "Total zakatable wealth",
+          t("editors.total_zakatable_wealth"),
           row.total ?? unknownRange(),
         ),
       );
@@ -164,26 +201,14 @@ export function editor(
         assets.append(assetInputs(item, nextAsset++));
       body.append(
         assets,
-        button("Add asset detail", () =>
-          assets.append(
-            assetInputs(
-              {
-                category: "cash",
-                treatment: "include",
-                unit: "EUR",
-                value: unknownRange(),
-                fineness: 10000,
-                note: "",
-              },
-              nextAsset++,
-            ),
-          ),
+        button(t("editors.add_asset_detail"), () =>
+          assets.append(assetInputs(defaultAsset(), nextAsset++)),
         ),
       );
       body.append(
         toggle(
           "complete",
-          "The asset list is a complete breakdown of this pool",
+          t("editors.the_asset_list_is_complete_breakdown_of"),
           row.complete ?? false,
         ),
       );
@@ -191,14 +216,14 @@ export function editor(
         el(
           "details",
           {},
-          el("summary", {}, "Debt context"),
+          el("summary", {}, t("editors.debt_context")),
           field(
-            "Unpaid principal (optional)",
+            t("editors.unpaid_principal_optional"),
             valueInput("principal", row.principalDebt ?? ""),
           ),
           toggle(
             "nettedDebt",
-            "The entered balance already subtracts unpaid debt",
+            t("editors.the_entered_balance_already_subtracts_unpaid_debt"),
             row.nettedDebt ?? false,
           ),
         ),
@@ -208,29 +233,37 @@ export function editor(
     case "continuity":
     case "prices":
       if (key === "prices") {
-        fieldSelect("Benchmark", "kind", row.kind ?? "gold", [
-          ["gold", "Gold · EUR per pure gram"],
-          ["silver", "Silver · EUR per pure gram"],
-          ["usd", "Currency · USD per EUR"],
+        fieldSelect(t("editors.benchmark"), "kind", row.kind ?? "gold", [
+          ["gold", t("editors.gold_eur_per_pure_gram")],
+          ["silver", t("editors.silver_eur_per_pure_gram")],
+          ["usd", t("editors.currency_usd_per_eur")],
         ]);
-        fieldSelect("Evidence type", "basis", row.basis ?? "dated", [
-          ["dated", "Quote for one date"],
-          ["period", "Range verified throughout the period"],
+        fieldSelect(t("editors.evidence_type"), "basis", row.basis ?? "dated", [
+          ["dated", t("editors.quote_for_one_date")],
+          ["period", t("editors.range_verified_throughout_the_period")],
           [
             "monthly-average",
-            "Gold or silver monthly average · estimates only",
+            t("editors.gold_or_silver_monthly_average_estimates_only"),
           ],
         ]);
-        fieldInput("Price source", "source", row.source ?? "", "text", true);
         fieldInput(
-          "Source retrieval date (optional)",
+          t("editors.price_source"),
+          "source",
+          row.source ?? "",
+          "text",
+          true,
+        );
+        fieldInput(
+          t("editors.source_retrieval_date_optional"),
           "retrieved",
           optionalDate("retrieved"),
           "date",
         );
       }
       fieldInput(
-        key === "prices" ? "Price date or period start" : "From (inclusive)",
+        key === "prices"
+          ? t("editors.price_date_or_period_start")
+          : t("editors.from_inclusive"),
         "from",
         optionalDate("from") || model.period.from,
         "date",
@@ -238,7 +271,7 @@ export function editor(
       );
       fieldInput(
         key === "prices"
-          ? "Period end (leave blank for one date)"
+          ? t("editors.period_end_leave_blank_for_one_date")
           : "To (inclusive)",
         "to",
         optionalDate("to") || (key === "prices" ? "" : model.period.to),
@@ -249,7 +282,7 @@ export function editor(
         body.append(
           rangeInputs(
             "range",
-            "Wealth throughout this period",
+            t("editors.wealth_throughout_this_period"),
             row.total ?? unknownRange(),
           ),
         );
@@ -257,7 +290,7 @@ export function editor(
         body.append(
           rangeInputs(
             "range",
-            "Historical price or conversion rate",
+            t("editors.historical_price_or_conversion_rate"),
             row.value ?? unknownRange(),
           ),
         );
@@ -266,20 +299,20 @@ export function editor(
           el(
             "p",
             { class: "muted" },
-            "Use this when you can establish that the pool stayed at or above the applicable Nisab throughout the period.",
+            t("editors.use_this_when_you_can_establish_that"),
           ),
         );
       break;
     case "events":
       fieldInput(
-        "Confirmed due date",
+        t("editors.confirmed_due_date"),
         "date",
         optionalDate("date") || model.period.to,
         "date",
         true,
       );
       fieldInput(
-        "Tabular due date to correct (optional)",
+        t("editors.tabular_due_date_to_correct_optional"),
         "nominal",
         optionalDate("nominal"),
         "date",
@@ -288,81 +321,106 @@ export function editor(
         el(
           "p",
           { class: "muted" },
-          "A confirmed anniversary is required in every admissible history. A nominal date can be shifted by up to three days.",
+          t("editors.confirmed_anniversary_is_required_in_every_admissible"),
         ),
       );
       break;
     case "flows":
       fieldInput(
-        "Closing date",
+        t("editors.closing_date"),
         "date",
         optionalDate("date") || model.period.to,
         "date",
         true,
       );
-      fieldSelect("Movement category", "kind", row.kind ?? "net-change", [
-        ["net-change", "Net increase"],
-        ["net-decrease", "Net decrease"],
-        ["income", "Income"],
-        ["expense", "Expense"],
-        ["transfer", "Internal transfer · net zero"],
-        ["acquisition", "Decrease in eligible wealth on acquisition"],
-        ["sale", "Increase in eligible wealth on sale"],
-        ["debt-repayment", "Debt repayment"],
-        ["zakat-paid", "Payment from this pool"],
-      ]);
+      fieldSelect(
+        t("editors.movement_category"),
+        "kind",
+        row.kind ?? "net-change",
+        [
+          ["net-change", t("editors.net_increase")],
+          ["net-decrease", t("editors.net_decrease")],
+          ["income", t("editors.income")],
+          ["expense", t("editors.expense")],
+          ["transfer", t("editors.internal_transfer_net_zero")],
+          [
+            "acquisition",
+            t("editors.decrease_in_eligible_wealth_on_acquisition"),
+          ],
+          ["sale", t("editors.increase_in_eligible_wealth_on_sale")],
+          ["debt-repayment", t("editors.debt_repayment")],
+          ["zakat-paid", t("editors.payment_from_this_pool")],
+        ],
+      );
       body.append(
-        rangeInputs("range", "Movement amount", row.value ?? unknownRange()),
+        rangeInputs(
+          "range",
+          t("editors.movement_amount"),
+          row.value ?? unknownRange(),
+        ),
       );
       body.append(
         el(
           "p",
           { class: "muted" },
-          "All movements entered for this date must reconcile the full change from the previous day. An internal transfer must stay within the same pool.",
+          t("editors.all_movements_entered_for_this_date_must"),
         ),
       );
       break;
     case "payments":
-      fieldSelect("Payment type", "kind", row.kind ?? "unallocated", [
-        ["unallocated", "Zakat · allocation unknown"],
-        ["zakat", "Zakat · linked to a due date"],
-        ["advance", "Advance Zakat · linked to a due date"],
-        ["charity", "Voluntary charity"],
-      ]);
-      fieldSelect("Payment unit", "unit", row.unit ?? model.pools[0].unit, [
-        ["EUR", "EUR"],
-        ["USD", "USD"],
-        ["gold", "Pure gold grams"],
-        ["silver", "Pure silver grams"],
-      ]);
+      fieldSelect(
+        t("editors.payment_type"),
+        "kind",
+        row.kind ?? "unallocated",
+        [
+          ["unallocated", t("editors.zakat_allocation_unknown")],
+          ["zakat", t("editors.zakat_linked_to_due_date")],
+          ["advance", t("editors.advance_zakat_linked_to_due_date")],
+          ["charity", t("annual-ui.voluntary_charity")],
+        ],
+      );
+      fieldSelect(
+        t("editors.payment_unit"),
+        "unit",
+        row.unit ?? model.annual?.currency ?? model.pools[0].unit,
+        [
+          ...calculationCurrency.options.map((code) => [code, code] as const),
+          ["gold", t("editors.pure_gold_grams")],
+          ["silver", t("editors.pure_silver_grams")],
+        ],
+      );
       fieldInput(
-        "Earliest payment date (optional)",
+        t("editors.earliest_payment_date_optional"),
         "from",
         optionalDate("from"),
         "date",
       );
       fieldInput(
-        "Latest payment date (optional)",
+        t("editors.latest_payment_date_optional"),
         "to",
         optionalDate("to"),
         "date",
       );
       fieldInput(
-        "Associated due date (if linked)",
+        t("editors.associated_due_date_if_linked"),
         "due",
         optionalDate("due"),
         "date",
       );
       body.append(
-        rangeInputs("range", "Amount paid", row.value ?? unknownRange()),
+        rangeInputs(
+          "range",
+          t("editors.amount_paid"),
+          row.value ?? unknownRange(),
+        ),
         toggle(
           "confirmed",
-          "Confirmed valid Zakat for this obligation, including advance-payment conditions if applicable",
+          t("editors.confirmed_valid_zakat_for_this_obligation_including"),
           row.confirmed ?? false,
         ),
         toggle(
           "approximate",
-          "The payment amount is approximate",
+          t("annual-ui.the_payment_amount_is_approximate"),
           row.approximate ?? false,
         ),
       );
@@ -371,18 +429,25 @@ export function editor(
   const submit = el(
     "button",
     { type: "submit", class: "primary" },
-    "Save " + names[key][1],
+    t("editors.save", names()[key][1]),
   );
   form.append(title, recurring, body);
   if (key !== "pools" && key !== "prices")
-    form.append(field("Notes (optional)", valueInput("note", row.note ?? "")));
+    form.append(
+      field(t("editors.notes_optional"), valueInput("note", row.note ?? "")),
+    );
   form.append(
     message,
-    el("div", { class: "actions" }, submit, button("Cancel", onCancel)),
+    el(
+      "div",
+      { class: "actions" },
+      submit,
+      button(t("editors.cancel"), onCancel),
+    ),
   );
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    const data = new FormData(form);
+    const data = formData(form);
     const get = (name: string) => String(data.get(name) ?? "").trim();
     const range = (name: string): Range => ({
       min: get(name + "Min") || "0",
@@ -462,7 +527,7 @@ export function editor(
                 (get("to") || get("from")).slice(0, 7))
           )
             throw new Error(
-              "Enter a gold or silver average for dates within one calendar month.",
+              t("editors.enter_gold_or_silver_average_for_dates"),
             );
           onSave({
             id: newId,
@@ -522,51 +587,81 @@ export function rowSummary(
       row.unit +
         " · " +
         (row.opening === "fresh"
-          ? "Confirmed fresh start"
-          : "Unknown opening Hawl"),
+          ? t("editors.confirmed_fresh_start")
+          : t("editors.unknown_opening_hawl")),
     ];
   const amount =
     "total" in row ? row.total : "value" in row ? row.value : undefined;
   const representation = !amount
     ? ""
     : amount.min === amount.max
-      ? " · " + amount.min
+      ? " · " + localDecimal(amount.min, true)
       : amount.max === null
         ? amount.min === "0"
-          ? " · Amount unknown"
-          : " · At least " + amount.min
-        : " · " + amount.min + " to " + amount.max;
+          ? t("editors.amount_unknown")
+          : t("editors.at_least", localDecimal(amount.min, true))
+        : " · " +
+          localDecimal(amount.min, true) +
+          tr(" to ", " à ", " إلى ") +
+          localDecimal(amount.max, true);
   const pool =
     "poolId" in row
       ? model.pools.find((pool) => pool.id === row.poolId)
       : undefined;
   const date =
     "date" in row
-      ? row.date
+      ? localDateLabel(row.date)
       : row.from
         ? row.from === row.to
-          ? row.from
-          : row.from + " to " + row.to
-        : "Date unknown";
+          ? localDateLabel(row.from)
+          : localDateLabel(row.from) +
+            tr(" to ", " au ", " إلى ") +
+            localDateLabel(row.to!)
+        : t("editors.date_unknown");
   if (key === "prices" && "source" in row)
     return [
-      row.kind + " · " + date,
-      row.source + representation + " · " + row.basis.replaceAll("-", " "),
+      (row.kind === "gold"
+        ? t("app.gold")
+        : row.kind === "silver"
+          ? t("app.silver")
+          : "USD/EUR") +
+        " · " +
+        date,
+      row.source +
+        representation +
+        " · " +
+        {
+          dated: tr("dated", "daté", "مؤرّخ"),
+          period: tr("period", "période", "فترة"),
+          "monthly-average": tr(
+            "monthly average",
+            "moyenne mensuelle",
+            "متوسط شهري",
+          ),
+        }[row.basis],
     ];
   if (key === "payments" && "confirmed" in row)
     return [
       date + representation + " " + row.unit,
       (pool?.name ?? "") +
         " · " +
-        row.kind +
-        (row.due ? " · Due " + row.due : ""),
+        {
+          charity: t("annual-ui.voluntary_charity"),
+          advance: t("editors.advance_zakat_linked_to_due_date"),
+          zakat: t("editors.zakat_linked_to_due_date"),
+          unallocated: t("editors.zakat_allocation_unknown"),
+        }[row.kind] +
+        (row.due ? t("editors.due", row.due) : ""),
     ];
   return [
     date + representation,
     [
       pool?.name,
       "note" in row ? row.note : "",
-      "assets" in row && row.assets.length ? row.assets.length + " assets" : "",
+      "assets" in row && row.assets.length
+        ? localDecimal(String(row.assets.length)) +
+          tr(" assets", " actifs", " من الأصول")
+        : "",
     ]
       .filter(Boolean)
       .join(" · "),

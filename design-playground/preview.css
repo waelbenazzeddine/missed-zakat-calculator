@@ -1,0 +1,509 @@
+.preview-deck {
+  display: grid;
+  gap: 1.15rem;
+  align-items: start;
+}
+.preview-deck[data-device="both"] {
+  grid-template-columns: minmax(0, 1fr) min(34%, 390px);
+}
+.preview-frame {
+  min-width: 0;
+  container: composition / inline-size;
+  border: 1px solid var(--line);
+  background: var(--ivory);
+  color: var(--ink);
+}
+.mobile-frame {
+  width: min(100%, 390px);
+  justify-self: center;
+}
+
+.p-app {
+  --p-pad: 2rem;
+  font-size: 0.9375rem;
+}
+.p-app :is(h3, h4) {
+  text-wrap: balance;
+}
+.p-app input,
+.p-app button {
+  min-width: 0;
+}
+.p-app h4 {
+  margin: 0;
+}
+.p-app:lang(ar) {
+  font-family: "Noto Sans Arabic", Archivo, sans-serif;
+  line-height: 1.7;
+}
+.p-app:lang(ar) bdi,
+.p-app:lang(ar) .p-numeric {
+  font-family: Archivo, sans-serif;
+}
+.p-numeric,
+.p-app bdi {
+  font-variant-numeric: tabular-nums;
+}
+.p-money {
+  display: inline-flex;
+  gap: 0.3em;
+  align-items: baseline;
+  white-space: nowrap;
+}
+
+.p-brandbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  min-height: 4.5rem;
+  padding: 0.65rem var(--p-pad);
+  border-block-end: 1px solid var(--line);
+}
+.p-brandbar:is(.gradient-primary, .gradient-dark) {
+  color: var(--ivory);
+}
+.p-brandbar:is(.gradient-primary, .gradient-dark)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--midnight) 22%, transparent);
+}
+.p-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+.p-brand .wordmark-graphic {
+  width: 7rem;
+}
+.p-brand .monogram-graphic {
+  width: 2.45rem;
+}
+.p-brand-text {
+  font-size: 1.175rem;
+  font-weight: 690;
+}
+.p-brand-context {
+  text-align: end;
+  font-size: 0.8125rem;
+  font-weight: 530;
+}
+
+.p-steps {
+  display: flex;
+  flex-wrap: wrap;
+  padding-inline: var(--p-pad);
+  border-block-end: 1px solid var(--line);
+}
+.p-step {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  min-height: 2.875rem;
+  padding: 0.45rem 0.95rem;
+  border: 0;
+  border-block-end: 2px solid transparent;
+  background: transparent;
+  color: inherit;
+  font-size: 0.8125rem;
+  font-weight: 565;
+}
+.p-step:hover {
+  background: var(--soft);
+}
+.p-step[aria-current="step"] {
+  border-block-end-color: currentColor;
+  font-weight: 720;
+}
+.p-step:focus-visible {
+  outline-offset: -3px;
+}
+
+.p-body {
+  min-width: 0;
+}
+.p-title {
+  margin-block-end: 1rem;
+  font-size: 2.3rem;
+  line-height: 1.14;
+  letter-spacing: -0.033em;
+  font-weight: 625;
+}
+.p-title:lang(ar) {
+  letter-spacing: normal;
+  line-height: 1.5;
+}
+.p-title:focus {
+  outline-offset: 0.26rem;
+}
+.p-intro,
+.p-help {
+  max-width: 62ch;
+  color: var(--secondary);
+  text-wrap: pretty;
+}
+.p-intro {
+  margin-block-end: 1.35rem;
+}
+.p-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem 1.1rem;
+}
+.p-field {
+  display: grid;
+  align-content: end;
+  gap: 0.25rem;
+  min-width: 0;
+  font-size: 0.8125rem;
+  font-weight: 590;
+}
+.p-field input,
+.p-text-readout {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--secondary);
+  border-radius: 2px;
+  background: var(--ivory);
+  color: var(--ink);
+  font-weight: 425;
+}
+.p-text-readout {
+  display: flex;
+  align-items: center;
+}
+.p-field:lang(ar) input {
+  text-align: right;
+}
+
+.p-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+  margin-block-start: 1.4rem;
+}
+.p-actions button {
+  min-height: 2.75rem;
+  padding: 0.45rem 0.9rem;
+  border: 1px solid var(--slate);
+  border-radius: 2px;
+  font-size: 0.875rem;
+  font-weight: 630;
+}
+.p-next {
+  color: var(--ivory);
+  background: var(--slate);
+}
+.p-next:hover {
+  background: var(--midnight);
+}
+.p-next:focus-visible {
+  outline-color: var(--slate);
+}
+.p-back {
+  color: var(--slate);
+  background: var(--ivory);
+}
+.p-back:hover {
+  background: var(--soft);
+}
+
+.p-app .p-table-title {
+  margin-block-end: 0.5rem;
+  font-size: 1rem;
+  font-weight: 660;
+}
+.p-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--ivory);
+  color: var(--ink);
+  font-size: 0.875rem;
+}
+.p-table :is(th, td) {
+  text-align: start;
+  vertical-align: top;
+  border-block-end: 1px solid var(--line);
+  padding: 0.6rem 0.5rem;
+}
+.p-table tr > :first-child {
+  padding-inline-start: 0;
+}
+.p-table tr > :last-child {
+  text-align: end;
+  padding-inline-end: 0;
+}
+.p-table thead th {
+  border-block-end-color: var(--secondary);
+  color: var(--secondary);
+  font-size: 0.8125rem;
+  font-weight: 615;
+}
+.p-table tbody th {
+  font-weight: 590;
+}
+.p-table small {
+  display: block;
+  color: var(--secondary);
+  font-size: 0.8125rem;
+  font-weight: 425;
+}
+.p-details {
+  margin-block-start: 1.15rem;
+}
+.p-details summary {
+  width: fit-content;
+  min-height: 2.75rem;
+  padding-block: 0.6rem;
+  color: var(--slate);
+  font-weight: 630;
+  font-size: 0.875rem;
+}
+.p-details h4 {
+  margin-block: 0.5rem;
+  font-weight: 630;
+}
+.p-details .p-table {
+  margin-block: 0.3rem 0.6rem;
+}
+
+.p-total {
+  padding-block: 1rem 1.25rem;
+  margin-block-end: 1.4rem;
+  border-block: 1px solid var(--line);
+}
+.p-total-label {
+  font-weight: 660;
+}
+.p-amount {
+  margin-block: 0.1rem 0.7rem;
+  font-size: 3rem;
+  line-height: 1.15;
+  font-weight: 590;
+  letter-spacing: -0.035em;
+}
+.p-amount:lang(ar) {
+  letter-spacing: normal;
+  line-height: 1.4;
+}
+.p-amount .p-money > span {
+  font-size: 0.9rem;
+  font-weight: 665;
+  letter-spacing: normal;
+}
+.p-range dt,
+.p-context dt {
+  color: var(--secondary);
+  font-size: 0.8125rem;
+}
+.p-range dd {
+  font-weight: 625;
+  font-size: 0.875rem;
+}
+.p-help {
+  margin-block-start: 0.55rem;
+  font-size: 0.875rem;
+}
+.p-context dd {
+  font-weight: 600;
+}
+.p-context dd + dt {
+  margin-block-start: 0.9rem;
+}
+
+/* Worksheet: one reading column, with the steps kept at the top. */
+[data-layout="worksheet"] .p-body {
+  max-width: 46rem;
+  margin-inline: auto;
+  padding: 2rem var(--p-pad) 2.5rem;
+}
+
+/* Side rail: workflow stays visible in the reading-start column. */
+[data-layout="rail"] .p-workspace {
+  display: grid;
+  grid-template-columns: minmax(9.75rem, 23%) minmax(0, 1fr);
+}
+[data-layout="rail"] .p-steps {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 1.15rem 0.65rem;
+  border: 0;
+  background: var(--midnight);
+  color: var(--ivory);
+}
+[data-layout="rail"] .p-step {
+  justify-content: flex-start;
+  text-align: start;
+  border: 1px solid transparent;
+}
+[data-layout="rail"] .p-step:hover {
+  background: var(--slate);
+}
+[data-layout="rail"] .p-step[aria-current="step"] {
+  border-color: var(--stone);
+  background: var(--slate);
+}
+[data-layout="rail"] .p-body {
+  max-width: 52rem;
+  padding: 2rem var(--p-pad) 2.5rem;
+}
+[data-layout="rail"] .p-context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15rem 0.6rem;
+  margin-block: 0 1.1rem;
+}
+[data-layout="rail"] .p-context dd + dt {
+  margin-block-start: 0;
+  margin-inline-start: 0.55rem;
+}
+
+/* Split view: keep the current dates or result beside the evidence. */
+[data-layout="split"] .p-body {
+  padding: 2rem var(--p-pad) 2.5rem;
+}
+[data-layout="split"] .p-content {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(12rem, 3fr);
+  gap: 1.75rem;
+  align-items: start;
+}
+[data-layout="split"] .p-aside {
+  grid-column: 2;
+  grid-row: 1;
+  background: var(--soft);
+  padding: 1rem 1.1rem;
+  border-block-start: 2px solid var(--brown);
+}
+[data-layout="split"] .p-main {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+}
+[data-layout="split"] .p-total {
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+[data-layout="split"] .p-total .p-amount {
+  font-size: 2.5rem;
+}
+[data-layout="split"][data-screen="estimate"] .p-content {
+  grid-template-columns: minmax(13rem, 4fr) minmax(0, 6fr);
+}
+[data-layout="split"][data-screen="estimate"] .p-aside {
+  grid-column: 1;
+}
+[data-layout="split"][data-screen="estimate"] .p-main {
+  grid-column: 2;
+}
+
+@container composition (max-width: 45rem) {
+  .p-app {
+    --p-pad: 1.3rem;
+  }
+  [data-layout="split"] .p-content {
+    gap: 1rem;
+  }
+  [data-layout="split"] .p-fields {
+    grid-template-columns: 1fr;
+  }
+}
+@container composition (max-width: 33rem) {
+  .p-app {
+    --p-pad: 1rem;
+  }
+  .p-brandbar {
+    min-height: 3.75rem;
+  }
+  .p-brand .wordmark-graphic {
+    width: 5.55rem;
+  }
+  .p-brand .monogram-graphic {
+    width: 2rem;
+  }
+  .p-brand-context {
+    max-width: 11rem;
+  }
+  .p-title {
+    font-size: 1.8rem;
+  }
+  .p-steps {
+    padding-inline: 0.5rem;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .p-step {
+    padding-inline: 0.2rem;
+    min-height: 2.875rem;
+    line-height: 1.25;
+  }
+  .p-step:lang(ar) {
+    line-height: 1.5;
+  }
+  .p-fields {
+    grid-template-columns: 1fr;
+    gap: 0.65rem;
+  }
+  .p-total {
+    margin-block-end: 1rem;
+  }
+  .p-amount {
+    font-size: 2.5rem;
+  }
+  [data-layout] .p-body {
+    padding-block: 1.25rem 1.65rem;
+  }
+  [data-layout="rail"] .p-workspace {
+    display: block;
+  }
+  [data-layout="rail"] .p-steps {
+    display: grid;
+    padding: 0.35rem 0.5rem;
+  }
+  [data-layout="rail"] .p-step {
+    justify-content: center;
+    text-align: center;
+    padding-inline: 0.2rem;
+  }
+  [data-layout="rail"] .p-context {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+  }
+  [data-layout="rail"] .p-context dd + dt {
+    margin-inline-start: 0;
+  }
+  [data-layout="split"] .p-content,
+  [data-layout="split"][data-screen="estimate"] .p-content {
+    display: flex;
+    flex-direction: column;
+  }
+  [data-layout="split"] .p-content > * {
+    width: 100%;
+  }
+  [data-layout="split"] .p-context {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 0.25rem 0.4rem;
+  }
+  [data-layout="split"] .p-context dd + dt {
+    margin-block-start: 0;
+  }
+}
+@media (max-width: 57rem) {
+  .preview-deck[data-device="both"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

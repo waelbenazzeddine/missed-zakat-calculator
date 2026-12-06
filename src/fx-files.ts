@@ -1,3 +1,4 @@
+import { diagnostic } from "./i18n";
 import { z } from "zod";
 import { ordinal } from "./calendar";
 import { amount, date } from "./schema";
@@ -5,40 +6,46 @@ import { ticks } from "./quantity";
 import type { FxDataset } from "./market";
 
 const checksum = z.string().regex(/^[a-f0-9]{64}$/);
-const snapshot = z.strictObject({
-  metadata: z.strictObject({
-    source: z.literal("European Central Bank"),
-    url: z.literal(
-      "https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A?format=csvdata",
-    ),
-    reuse: z.literal(
-      "https://www.ecb.europa.eu/services/using-our-site/disclaimer/html/index.en.html",
-    ),
-    series: z.literal("EXR.D.USD.EUR.SP00.A"),
-    frequency: z.literal("daily business days"),
-    quality: z.literal("normal official reference observation"),
-    unit: z.literal("USD per EUR"),
-    imputation: z.literal("none"),
-    retrieved: date,
-    first: date,
-    last: date,
-    count: z.number().int().positive(),
-    knownClosures: z.number().int().nonnegative(),
-    maxGapDays: z.number().int().positive().max(7),
-    rawSha256: checksum,
-    version: z.string().regex(/^ecb-usd-[a-f0-9]{64}$/),
-  }),
-  observations: z
-    .array(z.tuple([date, amount]))
-    .min(1)
-    .max(25_000),
-  closures: z.array(date).max(2500),
-});
+const snapshot = (currency: "USD" | "GBP" | "CAD" | "CHF") =>
+  z.strictObject({
+    metadata: z.strictObject({
+      source: z.literal("European Central Bank"),
+      url: z.literal(
+        `https://data-api.ecb.europa.eu/service/data/EXR/D.${currency}.EUR.SP00.A?format=csvdata`,
+      ),
+      reuse: z.literal(
+        "https://www.ecb.europa.eu/services/using-our-site/disclaimer/html/index.en.html",
+      ),
+      series: z.literal(`EXR.D.${currency}.EUR.SP00.A`),
+      frequency: z.literal("daily business days"),
+      quality: z.literal("normal official reference observation"),
+      unit: z.literal(`${currency} per EUR`),
+      imputation: z.literal("none"),
+      retrieved: date,
+      first: date,
+      last: date,
+      count: z.number().int().positive(),
+      knownClosures: z.number().int().nonnegative(),
+      maxGapDays: z.number().int().positive().max(7),
+      rawSha256: checksum,
+      version: z
+        .string()
+        .regex(new RegExp(`^ecb-${currency.toLowerCase()}-[a-f0-9]{64}$`)),
+    }),
+    observations: z
+      .array(z.tuple([date, amount]))
+      .min(1)
+      .max(25_000),
+    closures: z.array(date).max(2500),
+  });
 
-export async function readFxFile(file: File): Promise<FxDataset> {
+export async function readFxFile(
+  file: File,
+  currency: "USD" | "GBP" | "CAD" | "CHF" = "USD",
+): Promise<FxDataset> {
   if (file.size > 4_000_000)
-    throw new Error("Select an ECB snapshot under 4 MB.");
-  const output = snapshot.parse(JSON.parse(await file.text()));
+    throw new Error(diagnostic("fx-files.select_an_ecb_snapshot_under_mb"));
+  const output = snapshot(currency).parse(JSON.parse(await file.text()));
   const { observations, closures, metadata } = output;
   const rateDays = new Set(observations.map(([day]) => day));
   let gap = 0;
@@ -53,13 +60,23 @@ export async function readFxFile(file: File): Promise<FxDataset> {
       rate > 250_000_000n
     )
       throw new Error(
-        "The ECB file includes an invalid reference observation.",
+        diagnostic("fx-files.the_ecb_file_includes_an_invalid_reference"),
       );
     if (index) {
       const elapsed = ordinal(day) - ordinal(observations[index - 1][0]);
       const old = ticks(observations[index - 1][1]);
-      if (elapsed < 1 || rate * 10n < old * 9n || rate * 10n > old * 11n)
-        throw new Error("The ECB file includes conflicting observations.");
+      const verifiedMove =
+        currency === "CHF" &&
+        day === "2015-01-15" &&
+        old === ticks("1.201") &&
+        rate === ticks("1.028");
+      if (
+        elapsed < 1 ||
+        (!verifiedMove && (rate * 10n < old * 9n || rate * 10n > old * 11n))
+      )
+        throw new Error(
+          diagnostic("fx-files.the_ecb_file_includes_conflicting_observations"),
+        );
       gap = Math.max(gap, elapsed);
     }
   });
@@ -77,15 +94,19 @@ export async function readFxFile(file: File): Promise<FxDataset> {
         (i > 0 && closures[i - 1] >= day),
     )
   )
-    throw new Error("The ECB coverage metadata and dates do not agree.");
+    throw new Error(
+      diagnostic("fx-files.the_ecb_coverage_metadata_and_dates_do"),
+    );
   const bytes = new TextEncoder().encode(
     JSON.stringify([observations, closures]),
   );
   const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   const version =
-    "ecb-usd-" +
+    `ecb-${currency.toLowerCase()}-` +
     Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join("");
   if (version !== metadata.version)
-    throw new Error("The ECB snapshot checksum does not match.");
+    throw new Error(
+      diagnostic("fx-files.the_ecb_snapshot_checksum_does_not_match"),
+    );
   return output;
 }

@@ -1,3 +1,5 @@
+import { asciiDigits, decimalInput, language, localDecimal, tr } from "./i18n";
+
 export type Child = Node | string | null | false | undefined;
 export function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -31,10 +33,44 @@ export function valueInput(
   type = "text",
   required = false,
 ) {
-  const input = el("input", { name, type, value });
+  const localizedDate = type === "date" && language() !== "en";
+  const input = el("input", {
+    name,
+    type: localizedDate ? "text" : type,
+    value,
+  });
   input.required = required;
-  if (name.endsWith("Min") || name.endsWith("Max")) input.inputMode = "decimal";
+  if (localizedDate) {
+    input.dataset.historicalDate = "";
+    input.placeholder = tr("YYYY-MM-DD", "AAAA-MM-JJ", "YYYY-MM-DD");
+  }
+  if (
+    name.endsWith("Min") ||
+    name.endsWith("Max") ||
+    ["opening", "recent", "low", "high", "savingsRate"].includes(name)
+  ) {
+    input.inputMode = "decimal";
+    input.value = localDecimal(value);
+    input.dir = "ltr";
+  }
+  if (type === "date") input.dir = "ltr";
   return input;
+}
+
+export function formData(form: HTMLFormElement) {
+  const data = new FormData(form);
+  for (const input of form.querySelectorAll<HTMLInputElement>(
+    'input[inputmode="decimal"], input[data-historical-date]',
+  )) {
+    if (input.disabled || !input.name || !data.has(input.name)) continue;
+    const value = input.value;
+    const canonical =
+      input.inputMode === "decimal"
+        ? decimalInput(value)
+        : asciiDigits(value).replace(/\s+(?:au|إلى)\s+/gu, " to ");
+    data.set(input.name, canonical);
+  }
+  return data;
 }
 
 export function select(

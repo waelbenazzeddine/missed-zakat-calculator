@@ -1,4 +1,4 @@
-"""Fetch, validate and atomically publish the ECB USD/EUR reference series."""
+"""Fetch, validate and atomically publish ECB reference series against EUR."""
 
 import argparse
 import csv
@@ -18,6 +18,15 @@ RIGHTS = "https://www.ecb.europa.eu/services/using-our-site/disclaimer/html/inde
 PATH = Path(__file__).parent / "data" / "processed" / "ecb-usd.json"
 FIRST = "1999-01-04"
 MAX_BYTES = 5_000_000
+CURRENCIES = ("USD", "GBP", "CAD", "CHF")
+
+
+def series(currency):
+    return f"EXR.D.{currency}.EUR.SP00.A"
+
+
+def source_url(currency):
+    return URL.replace(".USD.", f".{currency}.")
 
 
 def checksum(value):
@@ -28,7 +37,7 @@ def encode(value):
     return json.dumps(value, separators=(",", ":"), ensure_ascii=True).encode("ascii")
 
 
-def validate_rows(rows, retrieved):
+def validate_rows(rows, retrieved, currency="USD"):
     previous = None
     worst_gap = 0
     unusual_moves = []
@@ -40,13 +49,16 @@ def validate_rows(rows, retrieved):
             raise ValueError(f"Invalid observation value: {rate}")
         value = Decimal(rate)
         if not Decimal("0.4") <= value <= Decimal("2.5"):
-            raise ValueError(f"Suspicious USD/EUR value: {rate}")
+            raise ValueError(f"Suspicious {currency}/EUR value: {rate}")
         if previous:
             gap = (day_number - previous[0]).days
             if gap < 1:
                 raise ValueError(f"Duplicate or unsorted observation: {day}")
             worst_gap = max(worst_gap, gap)
-            if not Decimal("0.9") <= value / previous[1] <= Decimal("1.1"):
+            # The SNB discontinued its minimum exchange rate on this date.
+            verified_chf_move = (currency == "CHF" and day == "2015-01-15"
+                                 and previous[1] == Decimal("1.201") and value == Decimal("1.028"))
+            if not verified_chf_move and not Decimal("0.9") <= value / previous[1] <= Decimal("1.1"):
                 unusual_moves.append(day)
         previous = day_number, value
     if len(rows) < 6500 or rows[0][0] != FIRST or worst_gap > 7 or unusual_moves:
@@ -54,33 +66,33 @@ def validate_rows(rows, retrieved):
     return worst_gap
 
 
-def metadata(rows, closures, raw_sha, retrieved):
+def metadata(rows, closures, raw_sha, retrieved, currency="USD"):
     return {
         "source": "European Central Bank",
-        "url": URL,
+        "url": source_url(currency),
         "reuse": RIGHTS,
-        "series": "EXR.D.USD.EUR.SP00.A",
+        "series": series(currency),
         "frequency": "daily business days",
         "quality": "normal official reference observation",
-        "unit": "USD per EUR",
+        "unit": f"{currency} per EUR",
         "imputation": "none",
         "retrieved": retrieved,
         "first": rows[0][0],
         "last": rows[-1][0],
         "count": len(rows),
         "knownClosures": len(closures),
-        "maxGapDays": validate_rows(rows, retrieved),
+        "maxGapDays": validate_rows(rows, retrieved, currency),
         "rawSha256": raw_sha,
-        "version": "ecb-usd-" + checksum(encode([rows, closures])),
+        "version": f"ecb-{currency.lower()}-" + checksum(encode([rows, closures])),
     }
 
 
-def parse(raw, retrieved):
+def parse(raw, retrieved, currency="USD"):
     reader = csv.DictReader(io.StringIO(raw.decode("utf-8-sig"), newline=""))
     expected = {
-        "KEY": "EXR.D.USD.EUR.SP00.A", "FREQ": "D", "CURRENCY": "USD",
+        "KEY": series(currency), "FREQ": "D", "CURRENCY": currency,
         "CURRENCY_DENOM": "EUR", "EXR_TYPE": "SP00", "EXR_SUFFIX": "A",
-        "UNIT": "USD", "UNIT_MULT": "0",
+        "UNIT": currency, "UNIT_MULT": "0",
     }
     if not set(expected).union({"TIME_PERIOD", "OBS_VALUE", "OBS_STATUS"}).issubset(reader.fieldnames or []):
         raise ValueError("Unexpected ECB CSV schema")
@@ -98,7 +110,7 @@ def parse(raw, retrieved):
     rows.sort()
     closures.sort()
     validate_closures(rows, closures, retrieved)
-    result = {"metadata": metadata(rows, closures, checksum(raw), retrieved),
+    result = {"metadata": metadata(rows, closures, checksum(raw), retrieved, currency),
               "observations": rows, "closures": closures}
     if (date.fromisoformat(retrieved) - date.fromisoformat(rows[-1][0])).days > 10:
         raise ValueError("Downloaded series is stale")
@@ -114,13 +126,13 @@ def validate_closures(rows, closures, retrieved):
             raise ValueError("Invalid ECB closure")
 
 
-def read(path):
+def read(path, currency="USD"):
     result = json.loads(path.read_bytes())
     meta, rows = result["metadata"], result["observations"]
     if not re.fullmatch(r"[a-f0-9]{64}", meta["rawSha256"]):
         raise ValueError("Invalid source checksum")
     validate_closures(rows, result["closures"], meta["retrieved"])
-    if meta != metadata(rows, result["closures"], meta["rawSha256"], meta["retrieved"]):
+    if meta != metadata(rows, result["closures"], meta["rawSha256"], meta["retrieved"], currency):
         raise ValueError("Metadata or observation checksum mismatch")
     return result
 
@@ -137,10 +149,10 @@ def compare_previous(previous, result):
     return bool(new.keys() - old.keys() or set(result["closures"]) - set(previous["closures"]))
 
 
-def refresh(path=PATH, download=None, today=None):
+def refresh(path=PATH, download=None, today=None, currency="USD"):
     if download is None:
         def download():
-            request = Request(URL, headers={"Accept": "text/csv", "User-Agent": "MissedZakatCalculator/2.0"})
+            request = Request(source_url(currency), headers={"Accept": "text/csv", "User-Agent": "Taharri/3.0"})
             with urlopen(request, timeout=30) as reply:
                 if not reply.geturl().startswith("https://data-api.ecb.europa.eu/"):
                     raise ValueError("Unexpected dataset origin")
@@ -148,9 +160,9 @@ def refresh(path=PATH, download=None, today=None):
     raw = download()
     if len(raw) > MAX_BYTES:
         raise ValueError("Download exceeds size limit")
-    result = parse(raw, (today or date.today()).isoformat())
+    result = parse(raw, (today or date.today()).isoformat(), currency)
     if path.exists():
-        previous = read(path)
+        previous = read(path, currency)
         if not compare_previous(previous, result):
             return previous
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -170,14 +182,18 @@ def refresh(path=PATH, download=None, today=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Validate the bundled snapshot without downloading")
+    parser.add_argument("--currency", choices=CURRENCIES, help="Select a single series to check or refresh")
     args = parser.parse_args()
-    result = read(PATH) if args.check else refresh()
-    meta = result["metadata"]
-    age = (date.today() - date.fromisoformat(meta["last"])).days
-    print(f'{meta["count"]} business-day observations, {meta["first"]} through {meta["last"]}; '
-          f'retrieved {meta["retrieved"]}; maximum gap {meta["maxGapDays"]} days; snapshot age {age} days')
-    if age > 10:
-        print("Current coverage is stale; historical observations remain available.")
+    chosen = (args.currency,) if args.currency else CURRENCIES if args.check else ("USD",)
+    for currency in chosen:
+        path = PATH.with_name(f"ecb-{currency.lower()}.json")
+        result = read(path, currency) if args.check else refresh(path, currency=currency)
+        meta = result["metadata"]
+        age = (date.today() - date.fromisoformat(meta["last"])).days
+        print(f'{currency}: {meta["count"]} business-day observations, {meta["first"]} through {meta["last"]}; '
+              f'retrieved {meta["retrieved"]}; maximum gap {meta["maxGapDays"]} days; snapshot age {age} days')
+        if age > 10:
+            print("Current coverage is stale; historical observations remain available.")
 
 
 if __name__ == "__main__":

@@ -1,3 +1,4 @@
+import { localDecimal, t, tr } from "./i18n";
 const DAY_MS = 86_400_000;
 const CIVIL_EPOCH = 1_948_440;
 const UNIX_EPOCH = 2_440_588;
@@ -69,18 +70,25 @@ export function anniversary(anchor: Hijri, year: number, offset = 0): number {
 export function displayHijri(day: number, offset = 0): string {
   const { year, month, day: date } = toHijri(day, offset);
   const months = [
-    "Muharram",
-    "Safar",
-    "Rabi I",
-    "Rabi II",
-    "Jumada I",
-    "Jumada II",
-    "Rajab",
-    "Shaban",
-    "Ramadan",
-    "Shawwal",
-    "Dhu al-Qidah",
-    "Dhu al-Hijjah",
+    t("calendar.muharram"),
+    t("calendar.safar"),
+    t("calendar.rabi"),
+    t("calendar.rabi_ii"),
+    t("calendar.jumada"),
+    t("calendar.jumada_ii"),
+    t("calendar.rajab"),
+    t("calendar.shaban"),
+    t("calendar.ramadan"),
+    t("calendar.shawwal"),
+    t("calendar.dhu_al_qidah"),
+    t("calendar.dhu_al_hijjah"),
   ];
-  return date + " " + months[month - 1] + " " + year + " AH";
+  return (
+    localDecimal(String(date)) +
+    " " +
+    months[month - 1] +
+    " " +
+    localDecimal(String(year)) +
+    tr(" AH", " H", " هـ")
+  );
 }

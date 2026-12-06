@@ -1,20 +1,19 @@
+import { diagnostic } from "./i18n";
 import { z } from "zod";
 import { isCivil, ordinal } from "./calendar";
 import { reviewStart, validDateWindow, workingDate } from "./approximate-date";
 import { ticks } from "./quantity";
 
-export const date = z
-  .string()
-  .refine(isCivil, "Enter a valid Gregorian date from 1900 to 2199.");
-export const id = z
-  .string()
-  .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$/, "Invalid identifier.");
-export const amount = z
-  .string()
-  .regex(
-    /^(0|[1-9]\d{0,14})(\.\d{1,8})?$/,
-    "Enter a nonnegative decimal with up to 8 decimal places.",
-  );
+export const date = z.string().refine(isCivil, {
+  error: () => diagnostic("schema.enter_valid_gregorian_date_from_to"),
+});
+export const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$/, {
+  error: () => diagnostic("schema.invalid_identifier"),
+});
+export const amount = z.string().regex(/^(0|[1-9]\d{0,14})(\.\d{1,8})?$/, {
+  error: () =>
+    diagnostic("schema.enter_nonnegative_decimal_with_up_to_decimal"),
+});
 const note = z.string().max(300);
 const dateWindow = z
   .strictObject({
@@ -31,8 +30,12 @@ const dateWindow = z
       })
       .optional(),
   })
-  .refine(validDateWindow, "Enter a valid date or date window.");
-export const unit = z.enum(["EUR", "USD", "gold", "silver"]);
+  .refine(validDateWindow, {
+    error: () => diagnostic("schema.enter_valid_date_or_date_window"),
+  });
+export const calculationCurrency = z.enum(["EUR", "USD", "GBP", "CAD", "CHF"]);
+export type CalculationCurrency = z.infer<typeof calculationCurrency>;
+export const unit = z.enum([...calculationCurrency.options, "gold", "silver"]);
 const poolUnit = z.enum(["EUR", "gold", "silver"]);
 export const benchmark = z.enum(["gold", "silver", "lower"]);
 export const priceKind = z.enum(["gold", "silver", "usd"]);
@@ -41,7 +44,7 @@ export const range = z
   .refine(
     (value) => value.max === null || ticks(value.min) <= ticks(value.max),
     {
-      message: "Upper amount must be at least the lower amount.",
+      error: () => diagnostic("schema.upper_amount_must_be_at_least_the"),
       path: ["max"],
     },
   );
@@ -73,8 +76,7 @@ const asset = z
       ctx.addIssue({
         code: "custom",
         path: ["unit"],
-        message:
-          "Use grams or troy ounces for physical metal and EUR or USD for other assets.",
+        message: diagnostic("schema.use_grams_or_troy_ounces_for_physical"),
       });
     }
     if (
@@ -84,8 +86,9 @@ const asset = z
       ctx.addIssue({
         code: "custom",
         path: ["treatment"],
-        message:
-          "Personal property and amounts identified as interest cannot be included as ordinary principal.",
+        message: diagnostic(
+          "schema.personal_property_and_amounts_identified_as_interest",
+        ),
       });
     }
   });
@@ -140,7 +143,7 @@ const quote = z.strictObject({
   to: date,
   value: range.refine(
     (value) => ticks(value.min) > 0n && value.max !== null,
-    "Enter finite positive lower and upper prices.",
+    diagnostic("schema.enter_finite_positive_lower_and_upper_prices"),
   ),
   source: z.string().trim().min(1).max(150),
   retrieved: date.optional(),
@@ -175,10 +178,9 @@ const payment = z.strictObject({
   note,
 });
 
-const finiteRange = range.refine(
-  (value) => value.max !== null,
-  "Enter both amounts.",
-);
+const finiteRange = range.refine((value) => value.max !== null, {
+  error: () => diagnostic("schema.enter_both_amounts"),
+});
 export const methods = ["none", "linear", "stable", "events", "flows"] as const;
 export const flowKinds = [
   "monthly-savings",
@@ -256,7 +258,9 @@ const annualRow = z.strictObject({
   wealth: z
     .strictObject({
       kind: z.enum(["exact", "estimate", "range"]),
-      value: range.refine((value) => value.max !== null, "Enter both amounts."),
+      value: range.refine((value) => value.max !== null, {
+        error: () => diagnostic("schema.enter_both_amounts"),
+      }),
     })
     .optional(),
   eligibility: z.enum(["estimate", "established", "none", "review"]),
@@ -278,6 +282,11 @@ const annual = z.strictObject({
   reviewPeriod: z.strictObject({ from: date, to: date }).optional(),
   assistance: assistance.optional(),
   paymentsThrough: date.optional(),
+  currency: calculationCurrency.optional(),
+  currencyDataset: z
+    .string()
+    .regex(/^ecb-(?:gbp|cad|chf)-[a-f0-9]{64}$/)
+    .optional(),
   rows: z.array(annualRow).max(250),
   interruptions: z.array(interruption).max(100),
 });
@@ -339,14 +348,29 @@ export const saveSchema = saveShape.superRefine((model, ctx) => {
   if (from > to || ordinal(to) - ordinal(from) > 24_000) {
     problem(
       ["period"],
-      "Enter an ordered historical period of at most 24,001 days.",
+      diagnostic("schema.enter_an_ordered_historical_period_of_at"),
     );
   }
   if (new Set(model.policy.offsets).size !== model.policy.offsets.length) {
-    problem(["policy", "offsets"], "Calendar offsets must be unique.");
+    problem(
+      ["policy", "offsets"],
+      diagnostic("schema.calendar_offsets_must_be_unique"),
+    );
   }
   if (model.annual) {
     const annualPlan = model.annual;
+    const currency = annualPlan.currency ?? "EUR";
+    if (
+      ["GBP", "CAD", "CHF"].includes(currency)
+        ? !annualPlan.currencyDataset?.startsWith(
+            `ecb-${currency.toLowerCase()}-`,
+          )
+        : annualPlan.currencyDataset !== undefined
+    )
+      problem(
+        ["annual", "currencyDataset"],
+        "The saved exchange-rate series does not match the calculation currency.",
+      );
     const scope = annualPlan.reviewPeriod ?? model.period;
     if (
       scope.from > scope.to ||
@@ -354,7 +378,7 @@ export const saveSchema = saveShape.superRefine((model, ctx) => {
     )
       problem(
         ["annual", "reviewPeriod"],
-        "Enter an ordered annual review period of at most 24,001 days.",
+        diagnostic("schema.enter_an_ordered_annual_review_period_of"),
       );
     if (
       annualPlan.start &&
@@ -366,7 +390,7 @@ export const saveSchema = saveShape.superRefine((model, ctx) => {
     ) {
       problem(
         ["annual", "start"],
-        "The working start must match the saved review period.",
+        diagnostic("schema.the_working_start_must_match_the_saved"),
       );
     }
     const help = annualPlan.assistance;
@@ -379,7 +403,10 @@ export const saveSchema = saveShape.superRefine((model, ctx) => {
         ) ||
         !unique(help.reviews.map((row) => row.date))
       )
-        problem(["annual", "assistance"], "Duplicate reconstruction records.");
+        problem(
+          ["annual", "assistance"],
+          diagnostic("schema.duplicate_reconstruction_records"),
+        );
       help.memories.forEach((row, i) => {
         if (
           row.kind !== "range" &&
@@ -387,7 +414,7 @@ export const saveSchema = saveShape.superRefine((model, ctx) => {
         )
           problem(
             ["annual", "assistance", "memories", i],
-            "Enter one amount for an exact or remembered balance.",
+            diagnostic("schema.enter_one_amount_for_an_exact_or"),
           );
       });
       if (
@@ -396,7 +423,7 @@ export const saveSchema = saveShape.superRefine((model, ctx) => {
       )
         problem(
           ["annual", "assistance"],
-          "Enter ordered reconstruction periods.",
+          diagnostic("schema.enter_ordered_reconstruction_periods"),
         );
       help.events.forEach((row, i) => {
         const monthly =
@@ -408,7 +435,7 @@ export const saveSchema = saveShape.superRefine((model, ctx) => {
         ) {
           problem(
             ["annual", "assistance", "events", i],
-            "Monthly records need an end date. Gross income also needs the percentage saved.",
+            diagnostic("schema.monthly_records_need_an_end_date_gross"),
           );
         }
       });
@@ -416,19 +443,22 @@ export const saveSchema = saveShape.superRefine((model, ctx) => {
         if ((row.decision === "edited") !== Boolean(row.value))
           problem(
             ["annual", "assistance", "reviews", i],
-            "An edited proposal needs a saved amount or range.",
+            diagnostic("schema.an_edited_proposal_needs_saved_amount_or"),
           );
       });
     }
     if (model.annual.paymentsThrough && model.annual.paymentsThrough < scope.to)
       problem(
         ["annual", "paymentsThrough"],
-        "The payment cutoff must be on or after the review date.",
+        diagnostic("schema.the_payment_cutoff_must_be_on_or"),
       );
     const seen = new Set<string>();
     for (const [index, row] of model.annual.rows.entries()) {
       if (seen.has(row.date))
-        problem(["annual", "rows", index], "Use one annual record per date.");
+        problem(
+          ["annual", "rows", index],
+          diagnostic("schema.use_one_annual_record_per_date"),
+        );
       seen.add(row.date);
       if (
         row.wealth &&
@@ -437,7 +467,7 @@ export const saveSchema = saveShape.superRefine((model, ctx) => {
       )
         problem(
           ["annual", "rows", index],
-          "Enter one amount for exact or estimated savings.",
+          diagnostic("schema.enter_one_amount_for_exact_or_estimated"),
         );
       if (
         row.recent &&
@@ -445,7 +475,7 @@ export const saveSchema = saveShape.superRefine((model, ctx) => {
       )
         problem(
           ["annual", "rows", index],
-          "Recent savings must fit within the lowest balance.",
+          diagnostic("schema.recent_savings_must_fit_within_the_lowest"),
         );
     }
     let previousEnd = "";
@@ -457,7 +487,7 @@ export const saveSchema = saveShape.superRefine((model, ctx) => {
       )
         problem(
           ["annual", "interruptions", index],
-          "Enter ordered, non-overlapping interruptions.",
+          diagnostic("schema.enter_ordered_non_overlapping_interruptions"),
         );
       if (
         (row.drop && row.from !== workingDate(row.drop)) ||
@@ -465,7 +495,7 @@ export const saveSchema = saveShape.superRefine((model, ctx) => {
       )
         problem(
           ["annual", "interruptions", index],
-          "Working dates must match the saved interruption windows.",
+          diagnostic("schema.working_dates_must_match_the_saved_interruption"),
         );
       previousEnd = row.resumed ?? "9999";
     }
@@ -485,12 +515,21 @@ export const saveSchema = saveShape.superRefine((model, ctx) => {
     const ids = new Set<string>();
     for (const [index, row] of model[key].entries()) {
       if (ids.has(row.id))
-        problem([key, index, "id"], "Duplicate identifiers are invalid.");
+        problem(
+          [key, index, "id"],
+          diagnostic("schema.duplicate_identifiers_are_invalid"),
+        );
       ids.add(row.id);
       if ("poolId" in row && !pools.has(row.poolId))
-        problem([key, index, "poolId"], "Unknown wealth pool.");
+        problem(
+          [key, index, "poolId"],
+          diagnostic("schema.unknown_wealth_pool"),
+        );
       if ("from" in row && row.from && row.to && row.from > row.to)
-        problem([key, index], "End date precedes start date.");
+        problem(
+          [key, index],
+          diagnostic("schema.end_date_precedes_start_date"),
+        );
     }
   }
   for (const key of ["observations", "events"] as const) {
@@ -498,7 +537,10 @@ export const saveSchema = saveShape.superRefine((model, ctx) => {
     model[key].forEach((row, i) => {
       const signature = row.poolId + row.date;
       if (seen.has(signature))
-        problem([key, i, "date"], "Use one record per pool and date.");
+        problem(
+          [key, i, "date"],
+          diagnostic("schema.use_one_record_per_pool_and_date"),
+        );
       seen.add(signature);
     });
   }
@@ -512,7 +554,7 @@ export const saveSchema = saveShape.superRefine((model, ctx) => {
     ) {
       problem(
         ["events", i, "nominal"],
-        "Each nominal anniversary may be corrected once, by up to three days.",
+        diagnostic("schema.each_nominal_anniversary_may_be_corrected_once"),
       );
     }
     nominal.add(signature);
@@ -520,16 +562,22 @@ export const saveSchema = saveShape.superRefine((model, ctx) => {
   const quoteDays = new Set<string>();
   model.prices.forEach((row, i) => {
     if (row.basis === "dated" && row.from !== row.to)
-      problem(["prices", i], "A dated quote applies to one date.");
+      problem(
+        ["prices", i],
+        diagnostic("schema.dated_quote_applies_to_one_date"),
+      );
     if (row.retrieved && row.retrieved < row.to)
       problem(
         ["prices", i, "retrieved"],
-        "Retrieval cannot predate the end of the price evidence.",
+        diagnostic("schema.retrieval_cannot_predate_the_end_of_the"),
       );
     if (row.basis === "dated") {
       const signature = row.kind + row.from;
       if (quoteDays.has(signature))
-        problem(["prices", i], "Duplicate quote for this date and benchmark.");
+        problem(
+          ["prices", i],
+          diagnostic("schema.duplicate_quote_for_this_date_and_benchmark"),
+        );
       quoteDays.add(signature);
     }
   });
@@ -537,17 +585,17 @@ export const saveSchema = saveShape.superRefine((model, ctx) => {
     if (row.when && (row.when.from !== row.from || row.when.to !== row.to))
       problem(
         ["payments", i, "when"],
-        "Payment dates must match the saved date window.",
+        diagnostic("schema.payment_dates_must_match_the_saved_date"),
       );
     if ((row.from === undefined) !== (row.to === undefined))
       problem(
         ["payments", i],
-        "Enter both date limits, or leave both unknown.",
+        diagnostic("schema.enter_both_date_limits_or_leave_both"),
       );
     if ((row.kind === "zakat" || row.kind === "advance") && !row.due) {
       problem(
         ["payments", i, "due"],
-        "A linked payment needs a due date. Use unallocated if the date is unknown.",
+        diagnostic("schema.linked_payment_needs_due_date_use_unallocated"),
       );
     }
   });

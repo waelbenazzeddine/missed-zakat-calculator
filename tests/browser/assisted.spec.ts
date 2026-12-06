@@ -50,6 +50,10 @@ test("reconstructs remembered balances, reviews proposals and compares uncertain
   await expect(
     page.getByText(/Internal transfer · zero net change · 2025-01/),
   ).toBeVisible();
+  await page.screenshot({
+    path: test.info().outputPath("assisted-savings-events.png"),
+    fullPage: true,
+  });
   const proposal = page
     .locator(".reconstruction-panel .annual-row")
     .filter({ hasText: DUE });
@@ -76,6 +80,10 @@ test("reconstructs remembered balances, reviews proposals and compares uncertain
   await payment.getByLabel("Amount paid (EUR)").fill("80");
   await payment.getByLabel("Upper estimate (if using a range)").fill("100");
   await payment.getByRole("button", { name: "Record payment" }).click();
+  await page.screenshot({
+    path: test.info().outputPath("assisted-payments-nisab.png"),
+    fullPage: true,
+  });
   await page.getByRole("button", { name: "Review estimate" }).click();
   await expect(page.locator(".total")).toHaveText("EUR 475.00");
   const lowerScenario = page
@@ -111,6 +119,10 @@ test("reconstructs remembered balances, reviews proposals and compares uncertain
   await expect(
     customLine.getByText(/Possible credit EUR 90.00 for 2026-06-17/),
   ).toBeVisible();
+  await page.screenshot({
+    path: test.info().outputPath("assisted-scenarios-sensitivity.png"),
+    fullPage: true,
+  });
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Export save" }).click();
   const content = await readFile(await (await download).path(), "utf8");

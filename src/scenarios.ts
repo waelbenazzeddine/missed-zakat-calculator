@@ -1,10 +1,13 @@
+import { diagnostic, isolate, tr } from "./i18n";
 import {
   annualDates,
   annualScope,
   estimateAnnual,
   isLinkedCredit,
   newAnnualRow,
+  omittedObligations,
   prepareAnnual,
+  scheduleConflict,
   type AnnualResult,
 } from "./annual";
 import { candidateDates, type DateWindow } from "./approximate-date";
@@ -32,6 +35,7 @@ export type AnnualScenario = {
   timeline: ProjectionLine[];
   assumptions: string[];
   possibleCredits: Allocation[];
+  omittedObligations?: string[];
 };
 export type Impact = {
   label: string;
@@ -53,22 +57,40 @@ export type Comparison = {
     exhaustive: boolean;
     minCount: number;
     maxCount: number;
+    needsReview?: number;
   };
 };
 
 const complete = (scenario: AnnualScenario) =>
   scenario.report.status === "exact" || scenario.report.status === "estimate";
+const sideLabel = (side: string) =>
+  ({
+    low: tr("low", "basses", "الأدنى"),
+    high: tr("high", "hautes", "الأعلى"),
+    early: tr("early", "plus tôt", "أبكر"),
+    late: tr("late", "plus tard", "لاحقًا"),
+    earliest: tr("earliest", "la plus ancienne", "الأول"),
+    latest: tr("latest", "la plus récente", "الأخير"),
+  })[side] ?? side;
 const description = (side: string) =>
-  side === "central" ? "working values" : side + " assumptions";
+  side === "central"
+    ? diagnostic("scenarios.working_values")
+    : tr(
+        side + " assumptions",
+        "hypothèses " + sideLabel(side),
+        "الافتراضات " + sideLabel(side),
+      );
 
 export function compareAnnual(
   save: Save,
   data: FxDataset,
   metals?: MetalDataset,
+  exchange?: FxDataset,
 ): Comparison {
   const model = annualScope(save);
-  const prepared = prepareAnnual(model, data, metals);
+  const prepared = prepareAnnual(model, data, metals, exchange);
   const plan = model.annual!;
+  const currency = plan.currency ?? "EUR";
   const help = plan.assistance ?? defaultAssistance;
   const estimatedSchedule = plan.schedule !== "known";
   const centralProjection = projectWealth(model);
@@ -87,13 +109,23 @@ export function compareAnnual(
       possibleCredits: [],
       assumptions: [
         estimatedSchedule
-          ? "First qualifying date used · " + start
-          : "Reported due dates",
-        methodNames[choices.method ?? help.method],
-        "Balances and events · " + description(choices.wealth),
-        "Historical thresholds · " + description(choices.prices),
+          ? diagnostic("scenarios.first_qualifying_date_used", start)
+          : diagnostic("scenarios.reported_due_dates"),
+        methodNames()[choices.method ?? help.method],
+        diagnostic(
+          "scenarios.balances_and_events",
+          description(choices.wealth),
+        ),
+        diagnostic(
+          "scenarios.historical_thresholds",
+          description(choices.prices),
+        ),
         ...(choices.valuation === "monthly"
-          ? ["Prefer supplied monthly averages where present."]
+          ? [
+              diagnostic(
+                "scenarios.prefer_supplied_monthly_averages_where_present",
+              ),
+            ]
           : []),
       ],
       report: { status: "insufficient", rows: [], issues: [] },
@@ -104,6 +136,12 @@ export function compareAnnual(
     }
     const input = scheduled.model;
     const dates = annualDates(input);
+    const omitted = omittedObligations(model, dates);
+    if (omitted.length) {
+      scenario.omittedObligations = omitted;
+      scenario.report.issues = omitted.map(scheduleConflict);
+      return scenario;
+    }
     const dateSet = new Set(dates);
     const entries = new Map(
       input.annual!.rows.map((entry) => [entry.date, entry]),
@@ -189,8 +227,7 @@ export function compareAnnual(
           wealth: {
             kind:
               row.wealth?.kind === "exact" ||
-              (line.observation?.kind === "exact" &&
-                line.source === "Exact dated balance")
+              (line.observation?.kind === "exact" && line.datedObservation)
                 ? "exact"
                 : "estimate",
             value: { min: value, max: value },
@@ -255,11 +292,16 @@ export function compareAnnual(
         );
         if (!applicable.length) continue;
         if (
-          !(entry.unit === "EUR" || entry.unit === "USD") ||
+          !(
+            entry.unit === currency ||
+            (currency === "EUR" && entry.unit === "USD")
+          ) ||
           entry.value.max === null
         ) {
           unresolved.push(
-            "A possible payment has unknown amount or needs cross-unit settlement review.",
+            diagnostic(
+              "scenarios.possible_payment_has_unknown_amount_or_needs",
+            ),
           );
           continue;
         }
@@ -275,12 +317,15 @@ export function compareAnnual(
           variation.amounts?.["payment:" + entry.id] ?? choices.paymentAmount,
         );
         const converted =
-          entry.unit === "USD"
+          entry.unit === "USD" && currency === "EUR"
             ? prepared.prices.dollarsToEur(point(value), day)
             : undefined;
         if (converted?.missing || converted?.band.hi === null) {
           unresolved.push(
-            "A possible USD payment needs an exchange rate for " + day + ".",
+            diagnostic(
+              "scenarios.possible_usd_payment_needs_an_exchange_rate",
+              day,
+            ),
           );
           continue;
         }
@@ -327,28 +372,43 @@ export function compareAnnual(
       }
       scenario.report.issues.push(...new Set(unresolved));
       scenario.assumptions.push(
-        "Possible payments assigned once to the " +
-          choices.payments +
-          " compatible assessment.",
+        diagnostic(
+          "scenarios.possible_payments_assigned_once_to_the_compatible",
+          sideLabel(choices.payments),
+        ),
       );
     } else
       scenario.assumptions.push(
-        "Credits use the recorded, confirmed payment links.",
+        diagnostic(
+          "scenarios.credits_use_the_recorded_confirmed_payment_links",
+        ),
       );
     for (const row of input.annual!.interruptions)
       scenario.assumptions.push(
-        "Savings drop on " +
-          row.from +
-          (row.resumed
-            ? " · recovery " + row.resumed
-            : " · recovery date unknown"),
+        diagnostic(
+          "scenarios.savings_drop_on",
+          row.from,
+          row.resumed
+            ? tr(
+                " · recovery ",
+                " · retour au nisab le ",
+                " · بلوغ النصاب مجددًا في ",
+              ) + isolate(row.resumed)
+            : tr(
+                " · recovery date unknown",
+                " · date de retour au nisab inconnue",
+                " · تاريخ العودة إلى النصاب غير معلوم",
+              ),
+        ),
       );
     if (help.events.length)
-      scenario.assumptions.push("Event dates · " + description(choices.events));
+      scenario.assumptions.push(
+        diagnostic("scenarios.event_dates", description(choices.events)),
+      );
     return scenario;
   }
 
-  const central = evaluate("Central reconstruction");
+  const central = evaluate(diagnostic("assistant-ui.central_reconstruction"));
   const actual = plan.rows.filter(
     (row) => !estimatedSchedule || row.eligibility === "established",
   );
@@ -378,11 +438,11 @@ export function compareAnnual(
   } satisfies Save;
   const confirmed: AnnualScenario = {
     start: model.period.from,
-    label: "Confirmed information",
+    label: diagnostic("assistant-ui.confirmed_information"),
     timeline: [],
     possibleCredits: [],
     assumptions: [
-      "Includes only reported due dates with established eligibility and exact amounts.",
+      diagnostic("scenarios.includes_only_reported_due_dates_with_established"),
     ],
     report: estimateAnnual(confirmedInput, data, metals, prepared),
   };
@@ -395,7 +455,7 @@ export function compareAnnual(
     if (confirmed.report.total !== undefined)
       confirmed.report.status = "partial";
     confirmed.report.issues.push(
-      "The confirmed subtotal does not establish a lower bound or cover unknown dates, balances or payments.",
+      diagnostic("scenarios.the_confirmed_subtotal_does_not_establish_lower"),
     );
   }
 
@@ -431,21 +491,29 @@ export function compareAnnual(
     const runs = options
       .filter((date) => date !== central.start)
       .map((start) =>
-        evaluate("First qualifying date · " + start, centralChoices, { start }),
+        evaluate(
+          diagnostic("scenarios.first_qualifying_date", start),
+          centralChoices,
+          { start },
+        ),
       );
     const counts = [central, ...runs]
       .filter((scenario) => scenario.report.rows.length || complete(scenario))
       .map((scenario) => scenario.report.rows.length);
+    const needsReview = [central, ...runs].filter(
+      (scenario) => scenario.omittedObligations,
+    ).length;
     schedules = {
       evaluated: options.length,
       complete: [central, ...runs].filter(complete).length,
       exhaustive: candidates.exhaustive,
       minCount: counts.length ? Math.min(...counts) : 0,
       maxCount: counts.length ? Math.max(...counts) : 0,
+      ...(needsReview ? { needsReview } : {}),
     };
     assess(
-      "First qualifying date",
-      "Check when savings first reached Nisab. A month or dated balance can narrow the schedule.",
+      diagnostic("assistant-ui.first_qualifying_date"),
+      diagnostic("scenarios.check_when_savings_first_reached_nisab_month"),
       runs,
       candidates.exhaustive,
     );
@@ -474,7 +542,7 @@ export function compareAnnual(
       label,
       question,
       (["low", "high"] as const).map((side) =>
-        evaluate(label + " · " + side, centralChoices, {
+        evaluate(label + " · " + sideLabel(side), centralChoices, {
           amounts: { [key]: side },
         }),
       ),
@@ -486,22 +554,23 @@ export function compareAnnual(
       if (entry.drop)
         varyDate(
           "drop:" + i,
-          "Savings drop " + entry.drop.from,
+          diagnostic("scenarios.savings_drop", entry.drop.from),
           entry.drop,
-          "Check when total eligible savings fell below Nisab.",
+          diagnostic("scenarios.check_when_total_eligible_savings_fell_below"),
         );
       if (entry.recovery)
         varyDate(
           "recovery:" + i,
-          "Savings recovery " + entry.recovery.from,
+          diagnostic("scenarios.savings_recovery", entry.recovery.from),
           entry.recovery,
-          "Look for a balance around the recovery.",
+          diagnostic("scenarios.look_for_balance_around_the_recovery"),
         );
       if (!entry.resumed && !entry.belowThrough)
         impacts.push({
-          label: "Unknown recovery after " + entry.from,
-          question:
-            "Check when savings returned to Nisab, or confirm that they stayed below it.",
+          label: diagnostic("scenarios.unknown_recovery_after", entry.from),
+          question: diagnostic(
+            "scenarios.check_when_savings_returned_to_nisab_or",
+          ),
           evaluated: 0,
           exhaustive: false,
         });
@@ -510,22 +579,22 @@ export function compareAnnual(
     if (row.wealth?.kind === "range")
       varyAmount(
         "balance:" + row.date,
-        "Balance on " + row.date,
-        "Check the balance or younger savings near this assessment date.",
+        diagnostic("scenarios.balance_on", row.date),
+        diagnostic("scenarios.check_the_balance_or_younger_savings_near"),
       );
   }
   for (const row of help.memories) {
     varyDate(
       "memory:" + row.id,
-      "Date of a balance near " + row.when.from,
+      diagnostic("scenarios.date_of_balance_near", row.when.from),
       row.when,
-      "Look for a statement to date this remembered balance.",
+      diagnostic("scenarios.look_for_statement_to_date_this_remembered"),
     );
     if (row.value.min !== row.value.max)
       varyAmount(
         "memory:" + row.id,
-        "Remembered balance near " + row.when.from,
-        "Narrow the amount using a statement or savings record.",
+        diagnostic("scenarios.remembered_balance_near", row.when.from),
+        diagnostic("scenarios.narrow_the_amount_using_statement_or_savings"),
       );
   }
   for (const line of central.timeline) {
@@ -540,8 +609,8 @@ export function compareAnnual(
     )
       varyAmount(
         "proposal:" + line.date,
-        "Reconstructed balance on " + line.date,
-        "Check a statement near this assessment date.",
+        diagnostic("scenarios.reconstructed_balance_on", line.date),
+        diagnostic("scenarios.check_statement_near_this_assessment_date"),
       );
   }
   for (const row of help.events.filter(
@@ -550,19 +619,34 @@ export function compareAnnual(
         row.kind,
       ),
   )) {
-    const label = row.kind.replaceAll("-", " ") + " near " + row.when.from;
-    const question =
-      "Check the timing and net change in eligible savings for this event.";
-    varyDate("event:" + row.id, label + " · date", row.when, question);
+    const label =
+      tr(
+        row.kind.replaceAll("-", " ") + " near ",
+        "Événement proche du ",
+        "حدث قريب من ",
+      ) + isolate(row.when.from);
+    const question = diagnostic("scenarios.check_the_timing_and_net_change_in");
+    varyDate(
+      "event:" + row.id,
+      label + tr(" · date", " · date", " · التاريخ"),
+      row.when,
+      question,
+    );
     if (row.value.min !== row.value.max)
-      varyAmount("event:" + row.id, label + " · amount", question);
+      varyAmount(
+        "event:" + row.id,
+        label + tr(" · amount", " · montant", " · المبلغ"),
+        question,
+      );
   }
   const datedObligations = new Set(central.report.rows.map((row) => row.date));
   for (const row of model.payments.filter((row) => row.kind !== "charity")) {
     if (row.value.max === null) {
       impacts.push({
-        label: "Payment amount unknown",
-        question: "Find a receipt or a plausible range for what you paid.",
+        label: diagnostic("scenarios.payment_amount_unknown"),
+        question: diagnostic(
+          "scenarios.find_receipt_or_plausible_range_for_what",
+        ),
         evaluated: 0,
         exhaustive: false,
       });
@@ -577,8 +661,8 @@ export function compareAnnual(
     ) {
       varyAmount(
         "payment:" + row.id,
-        "Linked payment on " + row.due,
-        "Check the receipt for the actual amount paid.",
+        diagnostic("scenarios.linked_payment_on", row.due),
+        diagnostic("scenarios.check_the_receipt_for_the_actual_amount"),
       );
     }
   }
@@ -596,25 +680,32 @@ export function compareAnnual(
   ) {
     const runs = (["earliest", "latest"] as const).flatMap((payments) =>
       (["low", "high"] as const).map((paymentAmount) =>
-        evaluate("Possible payment · " + payments + " compatible date", {
-          ...centralChoices,
-          payments,
-          paymentAmount,
-        }),
+        evaluate(
+          diagnostic(
+            "scenarios.possible_payment_compatible_date",
+            sideLabel(payments),
+          ),
+          {
+            ...centralChoices,
+            payments,
+            paymentAmount,
+          },
+        ),
       ),
     );
     if (runs.some((entry) => entry.possibleCredits.length))
       assess(
-        "Possible historical payments",
-        "Check payment intent, receipt date, amount and which obligation it covered.",
+        diagnostic("scenarios.possible_historical_payments"),
+        diagnostic("scenarios.check_payment_intent_receipt_date_amount_and"),
         runs,
         false,
       );
     else
       impacts.push({
-        label: "Possible historical payments",
-        question:
-          "Identify the relevant assessment, a usable amount and a compatible payment date.",
+        label: diagnostic("scenarios.possible_historical_payments"),
+        question: diagnostic(
+          "scenarios.identify_the_relevant_assessment_usable_amount_and",
+        ),
         evaluated: runs.length,
         exhaustive: false,
       });
@@ -625,13 +716,19 @@ export function compareAnnual(
     )
   ) {
     assess(
-      "Historical Nisab range",
-      "Check a dated quote on assessments near Nisab.",
+      diagnostic("assistant-ui.historical_nisab_range"),
+      diagnostic("scenarios.check_dated_quote_on_assessments_near_nisab"),
       (["low", "high"] as const).map((prices) =>
-        evaluate("Historical Nisab · " + prices + " assumptions", {
-          ...centralChoices,
-          prices,
-        }),
+        evaluate(
+          diagnostic(
+            "scenarios.historical_nisab_assumptions",
+            sideLabel(prices),
+          ),
+          {
+            ...centralChoices,
+            prices,
+          },
+        ),
       ),
       false,
     );
@@ -644,10 +741,10 @@ export function compareAnnual(
     )
   ) {
     assess(
-      "Dated and monthly valuations",
-      "Check dated market evidence when a monthly figure changes eligibility.",
+      diagnostic("scenarios.dated_and_monthly_valuations"),
+      diagnostic("scenarios.check_dated_market_evidence_when_monthly_figure"),
       [
-        evaluate("Prefer supplied monthly valuations", {
+        evaluate(diagnostic("scenarios.prefer_supplied_monthly_valuations"), {
           ...centralChoices,
           valuation: "monthly",
         }),
@@ -655,28 +752,26 @@ export function compareAnnual(
       true,
     );
   }
-  if (
-    central.report.rows.some((row) => row.issue?.startsWith("Load historical"))
-  )
+  if (central.report.rows.some((row) => row.missing === "valuation"))
     impacts.push({
-      label: "Missing historical valuation",
-      question: "Supply a dated metal quote for the affected assessment.",
+      label: diagnostic("scenarios.missing_historical_valuation"),
+      question: diagnostic(
+        "scenarios.supply_dated_metal_quote_for_the_affected",
+      ),
       evaluated: 0,
       exhaustive: false,
     });
-  if (
-    central.report.rows.some((row) =>
-      row.issue?.startsWith("Enter the savings"),
-    )
-  )
+  if (central.report.rows.some((row) => row.missing === "balance"))
     impacts.push({
-      label: "Missing assessment balances",
-      question: "Add a remembered balance or review the assistant’s proposals.",
+      label: diagnostic("scenarios.missing_assessment_balances"),
+      question: diagnostic(
+        "scenarios.add_remembered_balance_or_review_the_assistant",
+      ),
       evaluated: 0,
       exhaustive: false,
     });
   const custom = help.custom
-    ? evaluate("Custom scenario", help.custom)
+    ? evaluate(diagnostic("assistant-ui.custom_scenario"), help.custom)
     : undefined;
   if (custom) alternatives.push(custom);
   if (
@@ -688,11 +783,14 @@ export function compareAnnual(
   ) {
     for (const side of ["early", "late"] as const)
       alternatives.push(
-        evaluate("Combined schedule and event dates · " + side, {
-          ...centralChoices,
-          start: side,
-          events: side,
-        }),
+        evaluate(
+          diagnostic("scenarios.combined_schedule_and_event_dates", side),
+          {
+            ...centralChoices,
+            start: side,
+            events: side,
+          },
+        ),
       );
   }
   if (estimatedSchedule) {
@@ -706,12 +804,16 @@ export function compareAnnual(
     if (index >= 0) {
       const window = plan.interruptions[index];
       alternatives.push(
-        evaluate("Combined early drop and late recovery", centralChoices, {
-          dates: {
-            ["drop:" + index]: window.drop!.from,
-            ["recovery:" + index]: window.recovery!.to,
+        evaluate(
+          diagnostic("scenarios.combined_early_drop_and_late_recovery"),
+          centralChoices,
+          {
+            dates: {
+              ["drop:" + index]: window.drop!.from,
+              ["recovery:" + index]: window.recovery!.to,
+            },
           },
-        }),
+        ),
       );
     }
   }
@@ -763,8 +865,8 @@ export function differences(base: AnnualScenario, alternative: AnnualScenario) {
         {
           date,
           reason: left
-            ? "Only on the central schedule"
-            : "Only on this schedule",
+            ? diagnostic("scenarios.only_on_the_central_schedule")
+            : diagnostic("scenarios.only_on_this_schedule"),
           change: undefined,
         },
       ];
@@ -777,14 +879,14 @@ export function differences(base: AnnualScenario, alternative: AnnualScenario) {
       return [];
     const reason =
       left.issue !== right.issue
-        ? "Assessment information changed"
+        ? diagnostic("scenarios.assessment_information_changed")
         : left.basis !== right.basis
-          ? "Eligibility changed"
+          ? diagnostic("scenarios.eligibility_changed")
           : left.assessed !== right.assessed && left.credit !== right.credit
-            ? "Assessment and payment credit changed"
+            ? diagnostic("scenarios.assessment_and_payment_credit_changed")
             : left.assessed !== right.assessed
-              ? "Assessed wealth changed"
-              : "Payment credit changed";
+              ? diagnostic("scenarios.assessed_wealth_changed")
+              : diagnostic("scenarios.payment_credit_changed");
     return [{ date, reason, change }];
   });
 }

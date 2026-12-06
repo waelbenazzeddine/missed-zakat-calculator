@@ -180,7 +180,7 @@ test("round-trips exported JSON, preserves valid state on invalid input and safe
   await expect(page.getByRole("status")).toContainText("Save imported");
   await page.getByRole("button", { name: "Wealth evidence" }).click();
   await expect(page.getByText(/<img src=x onerror=alert/)).toBeVisible();
-  await expect(page.locator("img")).toHaveCount(0);
+  await expect(page.locator("main img")).toHaveCount(0);
   const [file] = await Promise.all([
     page.waitForEvent("download"),
     page.getByRole("button", { name: "Export save" }).click(),
@@ -462,7 +462,7 @@ test("loads CBAR effective dates and restores bundled prices on request", async 
   page,
 }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Payments and Nisab" }).click();
+  await page.getByRole("button", { name: "Payments", exact: true }).click();
   await page.getByText("Other price sources", { exact: true }).click();
   const raw = Buffer.from(
     '<ValCurs Date="04.12.2026"><ValType>' +

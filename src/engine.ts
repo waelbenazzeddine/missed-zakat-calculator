@@ -1,3 +1,4 @@
+import { diagnostic } from "./i18n";
 import {
   anniversary,
   civil,
@@ -228,7 +229,7 @@ export function calculate(
       status: "insufficient",
       pools: [],
       issues: [
-        "The original market snapshot is unavailable. Use the current snapshot explicitly to recalculate.",
+        diagnostic("engine.the_original_market_snapshot_is_unavailable_use"),
       ],
     };
   }
@@ -237,7 +238,7 @@ export function calculate(
       status: "unresolved",
       pools: [],
       issues: [
-        "Confirm that the pools qualify for independent assessment. Mixed-asset Nisab or shared thresholds require review.",
+        diagnostic("engine.confirm_that_the_pools_qualify_for_independent"),
       ],
     };
   }
@@ -264,7 +265,7 @@ export function calculate(
   ) {
     conditionalFeasibility = true;
     issues.add(
-      "Monetary pools share uncertain prices. Separate pool histories may not be jointly feasible at the same prices.",
+      diagnostic("engine.monetary_pools_share_uncertain_prices_separate_pool"),
     );
   }
   for (const { input } of evaluated) {
@@ -295,16 +296,14 @@ export function calculate(
     return {
       status: "infeasible",
       pools: [],
-      issues: [
-        "No shared calendar and Hawl history meets the eligibility and anniversary evidence. Check opening status, dates, and wealth constraints.",
-      ],
+      issues: [diagnostic("engine.no_shared_calendar_and_hawl_history_meets")],
     };
   for (const { pool, input, credits, runs: alternatives } of modeled) {
     const runs = admissible.map((index) => alternatives[index]!);
     if (input.relaxedFlows || input.relaxedValuation) {
       conditionalFeasibility = true;
       issues.add(
-        "The calculation uses separate ranges for linked wealth or valuations. It has not established that all evidence can hold together.",
+        diagnostic("engine.the_calculation_uses_separate_ranges_for_linked"),
       );
     }
     const audit = new Map<string, Audit>();
@@ -312,7 +311,9 @@ export function calculate(
     if (!model.policy.paymentsComplete && totals.outstanding.hi !== 0n) {
       totals.outstanding = { lo: 0n, hi: totals.outstanding.hi };
       issues.add(
-        "Payment records are not confirmed complete. Unrecorded payments may reduce the outstanding amount.",
+        diagnostic(
+          "engine.payment_records_are_not_confirmed_complete_unrecorded",
+        ),
       );
     }
     for (const run of runs) {
@@ -360,22 +361,24 @@ export function calculate(
       issues.add(issue);
     if (credits.unallocated.hi !== 0n)
       issues.add(
-        "Unallocated payments may reduce the lower bound. Review the ledger and link confirmed payments to an obligation.",
+        diagnostic("engine.unallocated_payments_may_reduce_the_lower_bound"),
       );
     if (input.unknownWealth)
       issues.add(
-        pool.name +
-          " has " +
-          input.unknownWealth +
-          " days without a finite wealth ceiling.",
+        diagnostic(
+          "engine.has_days_without_finite_wealth_ceiling",
+          pool.name,
+          input.unknownWealth,
+        ),
       );
     missing ||= input.missing.length > 0 || credits.issues.length > 0;
     for (const linked of credits.linked.keys()) {
       if (!audit.has(civil(linked)))
         issues.add(
-          "No possible matching assessment for a payment linked to " +
-            civil(linked) +
-            ".",
+          diagnostic(
+            "engine.no_possible_matching_assessment_for_payment_linked",
+            civil(linked),
+          ),
         );
     }
   }

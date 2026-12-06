@@ -17,16 +17,18 @@ try {
       "reconstruction",
       "scenarios",
       "engine",
+      "market",
     ].map((part) => server.ssrLoadModule("/src/" + part + ".ts")),
   );
   const [
-    { bundled, bundledMetals },
+    { annualExchangeData, bundled, bundledMetals },
     { newSave },
     { prepareAnnual },
     { parseDateWindow, workingDate },
     { defaultAssistance, candidateBalances },
     { compareAnnual },
     { calculate },
+    { historicalRate },
   ] = sources;
   const fixed = (x) => ({ min: String(x), max: String(x) });
   function sample(years, approximate = false, dimensions = 0) {
@@ -155,6 +157,15 @@ try {
   console.log("  " + variations.impacts.length + " ranked dimensions");
   measure("Build indexes over both market datasets", () =>
     prepareAnnual(dated, bundled, bundledMetals),
+  );
+  measure("Cold index and lookup for one additional FX series", () =>
+    historicalRate({ ...annualExchangeData.GBP }, "2025-06-27", true),
+  );
+  const native = sample(20, true);
+  native.annual.currency = "GBP";
+  native.annual.currencyDataset = annualExchangeData.GBP.metadata.version;
+  measure("GBP scenario comparison over 20 years", () =>
+    compareAnnual(native, bundled, bundledMetals, annualExchangeData.GBP),
   );
   measure(
     "Advanced bounds over 10 years",

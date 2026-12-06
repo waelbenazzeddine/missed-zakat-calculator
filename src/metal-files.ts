@@ -1,3 +1,4 @@
+import { diagnostic } from "./i18n";
 import { z } from "zod";
 import { isCivil } from "./calendar";
 import type { MetalDataset } from "./market";
@@ -46,7 +47,10 @@ export async function makeMetals(input: unknown): Promise<MetalDataset> {
       (silverHigh && (!silver || ticks(silverHigh) < ticks(silver)))
     )
       throw new Error(
-        "Invalid or conflicting market observation for " + day + ".",
+        diagnostic(
+          "metal-files.invalid_or_conflicting_market_observation_for",
+          day,
+        ),
       );
     previous = day;
   }
@@ -63,9 +67,10 @@ export async function makeMetals(input: unknown): Promise<MetalDataset> {
 
 function xml(content: string): Document {
   if (/<!DOCTYPE|<!ENTITY/i.test(content))
-    throw new Error("Unexpected XML declaration.");
+    throw new Error(diagnostic("metal-files.unexpected_xml_declaration"));
   const doc = new DOMParser().parseFromString(content, "application/xml");
-  if (doc.querySelector("parsererror")) throw new Error("Invalid source XML.");
+  if (doc.querySelector("parsererror"))
+    throw new Error(diagnostic("metal-files.invalid_source_xml"));
   return doc;
 }
 
@@ -81,7 +86,9 @@ export function readCbar(
     root.getAttribute("Date") ?? "",
   );
   if (root.tagName !== "ValCurs" || !match)
-    throw new Error("Expected an official CBAR daily XML file.");
+    throw new Error(
+      diagnostic("metal-files.expected_an_official_cbar_daily_xml_file"),
+    );
   const day = match[3] + "-" + match[2] + "-" + match[1];
   const rates = new Map<string, bigint>();
   for (const row of root.querySelectorAll("Valute")) {
@@ -91,12 +98,18 @@ export function readCbar(
     if (!value) continue;
     const nominal = row.querySelector("Nominal")?.textContent?.trim();
     if (rates.has(code) || nominal !== (code === "EUR" ? "1" : "1 t.u."))
-      throw new Error("Unexpected CBAR quotation unit or duplicate currency.");
+      throw new Error(
+        diagnostic(
+          "metal-files.unexpected_cbar_quotation_unit_or_duplicate_currency",
+        ),
+      );
     rates.set(code, ticks(price.parse(value)));
   }
   const eur = rates.get("EUR");
   if (!eur || !(rates.has("XAU") || rates.has("XAG")))
-    throw new Error("No usable EUR and metal quotations on " + day + ".");
+    throw new Error(
+      diagnostic("metal-files.no_usable_eur_and_metal_quotations_on", day),
+    );
   const perGram = (code: string) => {
     const value = rates.get(code);
     if (!value) return [null, undefined] as const;
@@ -125,17 +138,21 @@ function workbook(bytes: ArrayBuffer) {
   )
     end--;
   if (end < 0 || index.getUint32(end, true) !== 0x06054b50)
-    throw new Error("Expected a World Bank XLSX workbook.");
+    throw new Error(
+      diagnostic("metal-files.expected_world_bank_xlsx_workbook"),
+    );
   const count = index.getUint16(end + 10, true);
   let cursor = index.getUint32(end + 16, true);
-  if (count > 300) throw new Error("Unexpected workbook size.");
+  if (count > 300)
+    throw new Error(diagnostic("metal-files.unexpected_workbook_size"));
   const decoder = new TextDecoder("utf-8", { fatal: true });
   for (let i = 0; i < count; i++) {
     if (cursor + 46 > end || index.getUint32(cursor, true) !== 0x02014b50)
-      throw new Error("Invalid workbook index.");
+      throw new Error(diagnostic("metal-files.invalid_workbook_index"));
     const length = index.getUint16(cursor + 28, true);
     const name = decoder.decode(new Uint8Array(bytes, cursor + 46, length));
-    if (entries.has(name)) throw new Error("Duplicate workbook entry.");
+    if (entries.has(name))
+      throw new Error(diagnostic("metal-files.duplicate_workbook_entry"));
     entries.set(name, {
       offset: index.getUint32(cursor + 42, true),
       size: index.getUint32(cursor + 20, true),
@@ -157,7 +174,7 @@ function workbook(bytes: ArrayBuffer) {
       index.getUint32(entry.offset, true) !== 0x04034b50 ||
       ![0, 8].includes(entry.method)
     )
-      throw new Error("Unsupported workbook entry.");
+      throw new Error(diagnostic("metal-files.unsupported_workbook_entry"));
     const start =
       entry.offset +
       30 +
@@ -166,7 +183,8 @@ function workbook(bytes: ArrayBuffer) {
     const compressed = new Uint8Array(bytes, start, entry.size);
     if (entry.method === 0 && compressed.length === entry.expanded)
       return xml(decoder.decode(compressed));
-    if (entry.method !== 8) throw new Error("Unexpected workbook entry size.");
+    if (entry.method !== 8)
+      throw new Error(diagnostic("metal-files.unexpected_workbook_entry_size"));
     const reader = new Blob([compressed])
       .stream()
       .pipeThrough(new DecompressionStream("deflate-raw"))
@@ -178,12 +196,15 @@ function workbook(bytes: ArrayBuffer) {
       if (done) break;
       if (used + value.length > output.length) {
         await reader.cancel();
-        throw new Error("Unexpected decompressed workbook size.");
+        throw new Error(
+          diagnostic("metal-files.unexpected_decompressed_workbook_size"),
+        );
       }
       output.set(value, used);
       used += value.length;
     }
-    if (used !== output.length) throw new Error("Incomplete workbook entry.");
+    if (used !== output.length)
+      throw new Error(diagnostic("metal-files.incomplete_workbook_entry"));
     return xml(decoder.decode(output));
   };
 }
@@ -206,7 +227,9 @@ export async function readPink(bytes: ArrayBuffer) {
     .find((entry) => id && entry.getAttribute("Id") === id)
     ?.getAttribute("Target");
   if (!target || !/^\/?(?:xl\/)?worksheets\/sheet\d+\.xml$/.test(target))
-    throw new Error("The World Bank Monthly Prices sheet is missing.");
+    throw new Error(
+      diagnostic("metal-files.the_world_bank_monthly_prices_sheet_is"),
+    );
   const doc = await read(
     target.startsWith("/")
       ? target.slice(1)
@@ -235,7 +258,9 @@ export async function readPink(bytes: ArrayBuffer) {
     !rows.length ||
     !value(cell(rows[0], "A")).includes("World Bank Commodity Price Data")
   )
-    throw new Error("This workbook is missing the World Bank source heading.");
+    throw new Error(
+      diagnostic("metal-files.this_workbook_is_missing_the_world_bank"),
+    );
   const columns = [...doc.querySelectorAll('row[r="5"] > c')];
   const column = (metal: string) =>
     columns
@@ -252,7 +277,7 @@ export async function readPink(bytes: ArrayBuffer) {
     [gold, silver].some((col) => value(cell(units, col)) !== "($/troy oz)")
   )
     throw new Error(
-      "Expected World Bank gold and silver prices in USD per troy ounce.",
+      diagnostic("metal-files.expected_world_bank_gold_and_silver_prices"),
     );
   const observations: unknown[] = [];
   const parsePrice = (raw: string) => {
@@ -261,7 +286,9 @@ export async function readPink(bytes: ArrayBuffer) {
       !/^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(raw) ||
       !Number.isFinite(Number(raw))
     )
-      throw new Error("Invalid price in the World Bank workbook.");
+      throw new Error(
+        diagnostic("metal-files.invalid_price_in_the_world_bank_workbook"),
+      );
     return Number(raw).toFixed(8);
   };
   for (const row of rows.slice(6)) {
@@ -284,7 +311,9 @@ export async function loadMetalFiles(files: File[]) {
     files.length > 2000 ||
     files.reduce((total, file) => total + file.size, 0) > LIMIT
   )
-    throw new Error("Select market files smaller than 4 MB in total.");
+    throw new Error(
+      diagnostic("metal-files.select_market_files_smaller_than_mb_in"),
+    );
   if (files.length === 1 && /\.xlsx$/i.test(files[0].name))
     return readPink(await files[0].arrayBuffer());
   if (files.length === 1 && /\.json$/i.test(files[0].name)) {
@@ -304,19 +333,24 @@ export async function loadMetalFiles(files: File[]) {
     });
     const version = data.version;
     if (version && version !== snapshot.version)
-      throw new Error("The market file does not match its saved version.");
+      throw new Error(
+        diagnostic("metal-files.the_market_file_does_not_match_its"),
+      );
     return snapshot;
   }
   const records = new Map<string, ReturnType<typeof readCbar>>();
   for (const file of files) {
     if (!/\.xml$/i.test(file.name))
-      throw new Error(
-        "Use one XLSX or JSON file, or select CBAR XML files together.",
-      );
+      throw new Error(diagnostic("metal-files.use_one_xlsx_or_json_file_or"));
     const entry = readCbar(await file.text());
     const previous = records.get(entry[0]);
     if (previous && JSON.stringify(previous) !== JSON.stringify(entry))
-      throw new Error("Conflicting CBAR reference quotes on " + entry[0] + ".");
+      throw new Error(
+        diagnostic(
+          "metal-files.conflicting_cbar_reference_quotes_on",
+          entry[0],
+        ),
+      );
     records.set(entry[0], entry);
   }
   return makeMetals({

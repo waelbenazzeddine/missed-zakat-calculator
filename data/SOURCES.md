@@ -10,6 +10,24 @@ European Central Bank, **USD per EUR** reference series `EXR.D.USD.EUR.SP00.A`. 
 
 Each generated snapshot records provenance, effective dates, coverage and checksums. The upstream files are transient. The coverage figures above describe the snapshots used as the V2.2 baseline. The calculator displays the coverage and retrieval date of its active data.
 
+## V3 annual calculation currencies
+
+| Currency | Bundled valuation data                                                                                                      |
+| -------- | --------------------------------------------------------------------------------------------------------------------------- |
+| EUR      | NBU gold and silver in EUR per gram. Daily references from 2000-09-08 through 2026-12-06, with the early gaps listed above. |
+| USD      | ECB `EXR.D.USD.EUR.SP00.A` USD per EUR plus the EUR metal valuation.                                                        |
+| GBP      | ECB `EXR.D.GBP.EUR.SP00.A` GBP per EUR plus the EUR metal valuation.                                                        |
+| CAD      | ECB `EXR.D.CAD.EUR.SP00.A` CAD per EUR plus the EUR metal valuation.                                                        |
+| CHF      | ECB `EXR.D.CHF.EUR.SP00.A` CHF per EUR plus the EUR metal valuation.                                                        |
+
+Each ECB file contains 7,151 published observations from 1999-01-04 through 2026-12-04 and 62 recorded closures. The files retain the quoted rates unrounded, with their original days, source checksum, and normalized version. Validation rejects unexplained abrupt moves and preserves the verified CHF move from 1.201 to 1.028 on 2015-01-15 after the SNB removed its exchange-rate floor. The ECB is the source of the FX series. [ECB Data Portal](https://data.ecb.europa.eu/methodology/exchange-rates) · [ECB reuse conditions](https://www.ecb.europa.eu/services/using-our-site/disclaimer/html/index.en.html) · [SNB decision](https://www.snb.ch/en/publications/communication/press-releases/2015/pre_20150115)
+
+Native non-EUR valuation requires an effective metal price and a target-currency reference for the assessment date. The annual closure convention can use an explicitly dated ECB reference within four days only across weekends or recorded closures. An unmarked business-day gap remains unresolved. The assessment shows the metal and FX source dates. For World Bank monthly inputs, the USD monthly price is first converted to EUR using dated USD FX, then a different selected currency uses its own reference under the same date rule. This is a conversion of a monthly USD estimate, not a local-currency monthly average. Manual dated EUR metal quotes and manual USD/EUR quotes retain their previous scope.
+
+**SAR, AED and MAD** are excluded from bundled annual calculation. The audited SAMA publication gives period averages. The sampled CBUAE daily archive is designated for VAT calculations and contains Thomson Reuters rates. Bank Al-Maghrib publishes reference rates, but the project has no validated redistributable historical snapshot for MAD. Market pegs are not substituted for dated exchange evidence. [SAMA](https://www.sama.gov.sa/en-US/Currency/FinExc/pages/exchangeratesgregorian.aspx) · [CBUAE](https://centralbank.ae/en/forex-eibor/exchange-rates/) · [Bank Al-Maghrib reference-rate methodology](https://www.bkam.ma/en/content/download/797656/8820954/EN_Communiqu%C3%A9%20nouvelle%20m%C3%A9thodologie%20cours%20de%20r%C3%A9f%C3%A9rence%20MAD.pdf)
+
+`python prepare_data.py --check` validates all four ECB snapshots. The scheduled publication pipeline continues to stage USD and NBU. Refresh GBP, CAD or CHF explicitly with `python prepare_data.py --currency GBP` (or `CAD` or `CHF`) and review data revisions before sharing. Previous snapshots can be loaded from Git history by version.
+
 ## Scheduled refresh and review
 
 `python -m scripts.refresh_market --out market-candidate` stages both providers using verified HTTPS. It makes the candidate directory available only after both sources pass checks for observation integrity, currency and units, date order, coverage, freshness, and changes against the previous snapshot. A historical value revision, a removed date, or a removed ECB closure stops the automated refresh. A reviewer can investigate legitimate revisions against the provider and submit a separately reviewed data change. Unchanged observations preserve the original snapshot identifiers and retrieval metadata.

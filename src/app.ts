@@ -1,20 +1,43 @@
+import { t } from "./i18n";
 import "./style.css";
+import "./taharri.css";
+import identity from "./assets/identity/taharri-horizontal-reversed.svg?inline";
+import favicon from "./assets/identity/favicon.svg?inline";
+import {
+  chooseLanguage,
+  decimalInput,
+  language,
+  localDateLabel,
+  localDecimal,
+  setLanguage,
+  tr,
+  type Language,
+} from "./i18n";
 import CalculationWorker from "./calculation-worker?worker&inline";
 import type { WorkerReply, WorkerRequest } from "./calculation-worker";
 import { civil, ordinal } from "./calendar";
 import { annualView } from "./annual-ui";
-import { annualScope } from "./annual";
+import { annualScope, currencyLocked } from "./annual";
 import { importPrices, importTransactions, parseCsv } from "./csv";
-import { button, el, field, link, select, toggle, valueInput } from "./dom";
+import {
+  button,
+  el,
+  field,
+  formData,
+  link,
+  select,
+  toggle,
+  valueInput,
+} from "./dom";
 import { editor, names, rowSummary } from "./editors";
-import { bundled, bundledMetals } from "./dataset";
+import { annualExchangeData, bundled, bundledMetals } from "./dataset";
 import type { Result } from "./engine";
 import type { Comparison } from "./scenarios";
 import type { FxDataset, MetalDataset } from "./market";
 import { readFxFile } from "./fx-files";
 import { CBAR_PAGE, loadMetalFiles, PINK_FILE, PINK_PAGE } from "./metal-files";
 import { printResults } from "./results";
-import { saveSchema, type RowKey } from "./schema";
+import { calculationCurrency, saveSchema, type RowKey } from "./schema";
 import {
   FILE_LIMIT,
   localDate,
@@ -24,6 +47,9 @@ import {
 } from "./storage";
 
 const root = document.querySelector<HTMLElement>("#app")!;
+document.head.append(
+  el("link", { rel: "icon", type: "image/svg+xml", href: favicon }),
+);
 const defaultAnnual = {
   started: false,
   schedule: "estimate",
@@ -41,6 +67,7 @@ let annualStep = 0;
 let annualEdit: string | undefined;
 let metals: MetalDataset | undefined;
 let archivedFx: FxDataset | undefined;
+let archivedAnnualFx: FxDataset | undefined;
 const activeFx = () =>
   model.dataset === bundled.metadata.version
     ? bundled
@@ -53,6 +80,97 @@ const activeMetals = () =>
     : metals?.version === model.metalDataset
       ? metals
       : undefined;
+const annualFx = () => {
+  const currency = model.annual?.currency;
+  const version = model.annual?.currencyDataset;
+  if (!currency || currency === "EUR" || currency === "USD") return undefined;
+  const current = annualExchangeData[currency];
+  return current.metadata.version === version
+    ? current
+    : archivedAnnualFx?.metadata.version === version
+      ? archivedAnnualFx
+      : undefined;
+};
+const currencyVersions = Object.fromEntries(
+  Object.entries(annualExchangeData).map(([code, value]) => [
+    code,
+    value.metadata.version,
+  ]),
+);
+
+function currencyControl() {
+  const current = model.annual?.currency ?? "EUR";
+  const control = select(
+    "currency",
+    current,
+    calculationCurrency.options.map((code) => [code, code]),
+  );
+  control.disabled = currencyLocked(model);
+  return el(
+    "div",
+    { class: "currency-field" },
+    field(
+      tr("Calculation currency", "Devise du calcul", "عملة الحساب"),
+      control,
+    ),
+    control.disabled
+      ? el(
+          "small",
+          {},
+          tr(
+            "Start a new calculation to change currency.",
+            "Lancez un nouveau calcul pour changer de devise.",
+            "ابدأ حسابًا جديدًا لتغيير العملة.",
+          ),
+        )
+      : null,
+    el(
+      "details",
+      { class: "inline-help" },
+      el(
+        "summary",
+        {},
+        tr("Currency coverage", "Couverture des devises", "تغطية العملات"),
+      ),
+      el(
+        "p",
+        {},
+        tr(
+          "EUR uses dated metal prices. Other supported currencies also need an ECB rate.",
+          "L’EUR utilise les cours datés des métaux. Les autres devises prises en charge nécessitent aussi un taux de la BCE.",
+          "يستخدم اليورو أسعار المعادن المؤرخة. وتحتاج العملات الأخرى المدعومة أيضًا إلى سعر صرف من البنك المركزي الأوروبي.",
+        ),
+      ),
+      el(
+        "ul",
+        {},
+        ...Object.entries({
+          USD: activeFx() ?? bundled,
+          ...annualExchangeData,
+        }).map(([code, dataset]) =>
+          el(
+            "li",
+            {},
+            el("bdi", { dir: "ltr" }, code),
+            " · ",
+            localDateLabel(dataset.metadata.first),
+            tr(" to ", " à ", " إلى "),
+            localDateLabel(dataset.metadata.last),
+          ),
+        ),
+      ),
+      el(
+        "p",
+        {},
+        tr(
+          "SAR, AED and MAD have no validated bundled series.",
+          "Aucune série intégrée validée pour le SAR, l’AED ou le MAD.",
+          "لا تتوفّر سلاسل مضمّنة متحقَّق منها للريال السعودي أو الدرهم الإماراتي أو الدرهم المغربي.",
+        ),
+      ),
+    ),
+  );
+}
 let step = 0;
 let edit: { key: RowKey; id: string | null } | undefined;
 let result: Result | undefined;
@@ -66,13 +184,168 @@ let epoch = 0;
 let csv: string[][] | undefined;
 let priceCsv: string[][] | undefined;
 const recordPages: Partial<Record<RowKey, number>> = {};
-const steps = [
-  "Period and policy",
-  "Wealth evidence",
-  "Payments and prices",
-  "Results",
+const steps = () => [
+  t("app.period_and_policy"),
+  t("app.wealth_evidence"),
+  t("app.payments_and_prices"),
+  t("app.results"),
 ];
 const theme = "missed-zakat-theme";
+
+function readPreference(key: string) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function storePreference(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* Optional preferences. */
+  }
+}
+
+const languagePreference = "taharri-language";
+function applyLanguage(next: Language) {
+  setLanguage(next);
+  document.documentElement.lang = next;
+  document.documentElement.dir = next === "ar" ? "rtl" : "ltr";
+  document.title =
+    "Taharri · " +
+    tr(
+      "Missed Zakat Calculator",
+      "Calculateur de rattrapage de la zakat",
+      "حاسبة الزكاة عن السنوات الماضية",
+    );
+}
+
+function changeLanguage(next: Language) {
+  if (next === language()) return;
+  const controls = 'input:not([type="file"]), select, textarea';
+  const assetIndexes = [
+    ...root.querySelectorAll<HTMLElement>("main .asset-list > [data-index]"),
+  ].map((asset) => Number(asset.dataset.index));
+  const drafts = [
+    ...root
+      .querySelector("main")!
+      .querySelectorAll<
+        HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+      >(controls),
+  ].map((control) => ({
+    name: control.name,
+    value:
+      control instanceof HTMLInputElement && control.inputMode === "decimal"
+        ? decimalInput(control.value)
+        : control.value,
+    checked: control instanceof HTMLInputElement && control.checked,
+  }));
+  const disclosed = [
+    ...root.querySelectorAll<HTMLDetailsElement>("main details"),
+  ].map((element) => element.open);
+  const recalculate = advanced
+    ? Boolean(result || worker)
+    : Boolean(comparison || worker);
+  if (recalculate && worker) {
+    worker.terminate();
+    worker = undefined;
+  }
+  applyLanguage(next);
+  storePreference(languagePreference, next);
+  feedback("");
+  render(false);
+  root
+    .querySelector("main .asset-list")
+    ?.dispatchEvent(
+      new CustomEvent("restore-assets", { detail: assetIndexes }),
+    );
+  const elements = root
+    .querySelector("main")!
+    .querySelectorAll<
+      HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+    >(controls);
+  elements.forEach((element, index) => {
+    const saved = drafts[index];
+    if (!saved || saved.name !== element.name) return;
+    const changed = element.value !== saved.value;
+    element.value =
+      element instanceof HTMLInputElement && element.inputMode === "decimal"
+        ? localDecimal(saved.value)
+        : saved.value;
+    if (element instanceof HTMLInputElement && element.type === "checkbox")
+      element.checked = saved.checked;
+    if (changed && element instanceof HTMLSelectElement && element.form)
+      element.dispatchEvent(new Event("change"));
+  });
+  root
+    .querySelectorAll<HTMLDetailsElement>("main details")
+    .forEach((element, index) => {
+      if (index in disclosed) element.open = disclosed[index];
+    });
+  root
+    .querySelector<HTMLElement>("#language-control")
+    ?.focus({ preventScroll: true });
+  if (recalculate && (advanced ? step === 3 : annualStep === 3))
+    startCalculation(advanced ? "advanced" : "assisted", false);
+}
+
+let motionPaused = readPreference("taharri-motion") === "paused";
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+function syncMotion() {
+  document.documentElement.toggleAttribute(
+    "data-motion-paused",
+    motionPaused || document.hidden,
+  );
+  const control = document.querySelector<HTMLButtonElement>("#motion-control");
+  if (!control) return;
+  control.disabled = reducedMotion.matches;
+  const label = reducedMotion.matches
+    ? t("app.reduced_motion_active")
+    : motionPaused
+      ? t("app.resume_motion")
+      : t("app.pause_motion");
+  control.setAttribute("aria-label", label);
+  control.title = label;
+  control.replaceChildren(
+    headerIcon(motionPaused && !reducedMotion.matches ? "play" : "pause"),
+  );
+}
+
+const iconPaths = {
+  theme: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 0v18m0-16 7 11m-7-7 5 8",
+  pause: "M9 5v14m6-14v14",
+  play: "m8 5 11 7-11 7Z",
+};
+function headerIcon(name: keyof typeof iconPaths) {
+  const namespace = "http://www.w3.org/2000/svg";
+  const icon = document.createElementNS(namespace, "svg");
+  const path = document.createElementNS(namespace, "path");
+  icon.setAttribute("viewBox", "0 0 24 24");
+  icon.setAttribute("aria-hidden", "true");
+  icon.setAttribute("focusable", "false");
+  path.setAttribute("d", iconPaths[name]);
+  icon.append(path);
+  return icon;
+}
+
+function iconLabel(control: HTMLButtonElement, label: string) {
+  control.setAttribute("aria-label", label);
+  control.title = label;
+}
+const mastObserver = new IntersectionObserver(([entry]) => {
+  entry.target.toggleAttribute("data-in-view", entry.isIntersecting);
+});
+const scrollObserver = new ResizeObserver((entries) => {
+  for (const { target } of entries) {
+    const region = target.closest<HTMLElement>(".assessment-scroll");
+    if (region)
+      region.tabIndex = region.scrollWidth > region.clientWidth ? 0 : -1;
+  }
+});
+reducedMotion.addEventListener("change", syncMotion);
+document.addEventListener("visibilitychange", syncMotion);
 
 function readTheme() {
   try {
@@ -126,9 +399,7 @@ function download() {
   });
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  feedback(
-    "Save exported. Store it privately because it can contain personal financial information.",
-  );
+  feedback(t("app.save_exported_store_it_privately_because_it"));
   render(false);
 }
 
@@ -142,12 +413,10 @@ async function openFile(
   const revision = epoch;
   try {
     if (file.size > FILE_LIMIT)
-      throw new Error("File must be smaller than 4 MB.");
+      throw new Error(t("app.file_must_be_smaller_than_mb"));
     const text = await file.text();
     if (revision !== epoch)
-      throw new Error(
-        "The session changed while the file was reading. Import it again.",
-      );
+      throw new Error(t("app.the_session_changed_while_the_file_was"));
     if (kind === "json") {
       update(readSave(text));
       advanced = !model.annual;
@@ -157,17 +426,13 @@ async function openFile(
       csv = undefined;
       priceCsv = undefined;
       edit = undefined;
-      feedback(
-        "Save imported. Review the evidence and policy before calculating.",
-      );
+      feedback(t("app.save_imported_review_the_evidence_and_policy"));
     } else if (kind === "csv") {
       csv = parseCsv(text);
-      feedback(
-        "CSV loaded. Map the columns and confirm coverage to import the transactions.",
-      );
+      feedback(t("app.csv_loaded_map_the_columns_and_confirm"));
     } else {
       priceCsv = parseCsv(text);
-      feedback("Price CSV loaded. Enter its source to add the dated values.");
+      feedback(t("app.price_csv_loaded_enter_its_source_to"));
     }
   } catch (issue) {
     feedback(validationMessage(issue), true);
@@ -182,6 +447,8 @@ function filePicker(kind: "json" | "csv" | "prices", label: string) {
     type: "file",
     accept: kind === "json" ? ".json,application/json" : ".csv,text/csv",
     class: "visually-hidden",
+    tabindex: "-1",
+    "aria-hidden": "true",
     "aria-label": label,
   });
   input.addEventListener("change", () => {
@@ -196,55 +463,123 @@ function filePicker(kind: "json" | "csv" | "prices", label: string) {
 }
 
 function render(focus: boolean) {
-  root.replaceChildren();
-  const top = el(
-    "header",
-    { class: "masthead" },
-    el(
-      "div",
-      { class: "shell mast-content" },
+  const oldTop = root.querySelector<HTMLElement>(".masthead");
+  if (!oldTop || oldTop.dataset.language !== language()) {
+    const localeControl = select("language", language(), [
+      ["en", "English"],
+      ["fr", "Français"],
+      ["ar", "العربية"],
+    ]);
+    localeControl.id = "language-control";
+    localeControl.setAttribute("aria-label", tr("Language", "Langue", "اللغة"));
+    localeControl.dir = "auto";
+    [...localeControl.options].forEach((option) => {
+      option.lang = option.value;
+    });
+    localeControl.addEventListener("change", () =>
+      changeLanguage(localeControl.value as Language),
+    );
+    const top = el(
+      "header",
+      { class: "masthead", "data-language": language() },
       el(
         "div",
-        { class: "identity" },
-        el("span", { class: "brand-mark", "aria-hidden": "true" }),
-        el("span", {}, "Zakat workspace"),
-      ),
-      el(
-        "div",
-        { class: "actions top-actions" },
-        button(
-          dark ? "Light theme" : "Dark theme",
-          () => {
-            dark = !dark;
-            setTheme();
-            render(false);
-          },
-          "text-button",
+        { class: "shell mast-content" },
+        el("img", {
+          class: "identity",
+          src: identity,
+          width: "151",
+          height: "35",
+          alt: tr(t("app.taharri"), t("app.taharri"), "تحرّي"),
+        }),
+        el(
+          "div",
+          { class: "actions top-actions" },
+          localeControl,
+          button(
+            dark ? t("app.light_theme") : t("app.dark_theme"),
+            () => {
+              dark = !dark;
+              setTheme();
+              const control =
+                root.querySelector<HTMLButtonElement>("#theme-control");
+              if (control)
+                iconLabel(
+                  control,
+                  dark ? t("app.light_theme") : t("app.dark_theme"),
+                );
+              root
+                .querySelectorAll(".timeline")
+                .forEach((chart) =>
+                  chart.dispatchEvent(new Event("theme-change")),
+                );
+            },
+            "text-button",
+          ),
+          button(
+            t("app.pause_motion"),
+            () => {
+              motionPaused = !motionPaused;
+              storePreference(
+                "taharri-motion",
+                motionPaused ? "paused" : "playing",
+              );
+              syncMotion();
+            },
+            "text-button",
+          ),
         ),
-        filePicker("json", "Import save"),
-        button("Export save", download),
       ),
-    ),
-  );
+    );
+    const [themeButton, motionButton] = top.querySelectorAll("button");
+    themeButton.id = "theme-control";
+    motionButton.id = "motion-control";
+    iconLabel(themeButton, dark ? t("app.light_theme") : t("app.dark_theme"));
+    themeButton.replaceChildren(headerIcon("theme"));
+    if (oldTop) {
+      mastObserver.unobserve(oldTop);
+      oldTop.replaceWith(top);
+      const skip = root.querySelector(".skip-link");
+      if (skip)
+        skip.textContent = tr(
+          "Skip to calculator",
+          "Aller au calculateur",
+          "تخطَّ إلى الحاسبة",
+        );
+    } else
+      root.append(
+        el(
+          "a",
+          { class: "visually-hidden skip-link", href: "#main-content" },
+          tr("Skip to calculator", "Aller au calculateur", "تخطَّ إلى الحاسبة"),
+        ),
+        top,
+      );
+    mastObserver.observe(top);
+    syncMotion();
+  }
   const main = el(
     "main",
-    { class: "shell" },
+    { class: "shell", id: "main-content", tabindex: "-1" },
     el(
       "section",
       { class: "heading" },
-      el("p", { class: "eyebrow" }, "Zakat al-Maal"),
-      el("h1", {}, "Missed Zakat Calculator"),
+      el("h1", {}, t("app.missed_zakat_calculator")),
       el(
-        "p",
-        {},
-        "Reconstruct your past wealth and see how the available evidence affects what you may owe.",
+        "div",
+        { class: "actions save-actions" },
+        filePicker("json", t("app.import_save")),
+        button(t("app.export_save"), download),
       ),
     ),
   );
-  const nav = el("nav", { "aria-label": "Calculator steps", class: "steps" });
+  const nav = el("nav", {
+    "aria-label": t("app.calculator_steps"),
+    class: "steps",
+  });
   const visibleSteps = advanced
-    ? steps
-    : ["Period", "Savings", "Payments and Nisab", "Estimate"];
+    ? steps()
+    : [t("app.period"), t("app.savings"), t("app.payments"), t("app.estimate")];
   visibleSteps.forEach((name, i) => {
     const active = i === (advanced ? step : annualStep);
     const item = button(
@@ -256,6 +591,7 @@ function render(focus: boolean) {
     nav.append(item);
   });
   const body = el("div", { class: "workspace" });
+  const content = el("div", { class: "workspace-content" });
   const feedbackNode = el(
     "p",
     {
@@ -271,16 +607,47 @@ function render(focus: boolean) {
       el(
         "aside",
         { class: "callout" },
-        el("h3", {}, "Original exchange-rate snapshot unavailable"),
-        el(
-          "p",
-          {},
-          "Load the original exchange-rate snapshot to reproduce the saved calculation. Select the bundled snapshot to recalculate with newer data.",
-        ),
+        el("h3", {}, t("app.original_exchange_rate_snapshot_unavailable")),
+        el("p", {}, t("app.load_the_original_exchange_rate_snapshot_to")),
         fxPicker(),
-        button("Use bundled snapshot", () => {
+        button(t("app.use_bundled_snapshot"), () => {
           update({ ...model, dataset: bundled.metadata.version });
-          feedback("Market snapshot updated for the next calculation.");
+          feedback(t("app.market_snapshot_updated_for_the_next_calculation"));
+          render(false);
+        }),
+      ),
+    );
+  }
+  const currency = model.annual?.currency;
+  if (
+    !advanced &&
+    currency &&
+    currency !== "EUR" &&
+    currency !== "USD" &&
+    !annualFx()
+  ) {
+    body.append(
+      el(
+        "aside",
+        { class: "callout" },
+        el(
+          "h3",
+          {},
+          tr(
+            "Saved currency data unavailable",
+            "Taux de change enregistrés indisponibles",
+            "أسعار الصرف المحفوظة غير متاحة",
+          ),
+        ),
+        fxPicker(currency),
+        button(t("app.use_bundled_snapshot"), () => {
+          update({
+            ...model,
+            annual: {
+              ...model.annual!,
+              currencyDataset: currencyVersions[currency],
+            },
+          });
           render(false);
         }),
       ),
@@ -291,7 +658,7 @@ function render(focus: boolean) {
       el(
         "aside",
         { class: "callout" },
-        el("h3", {}, "Review legacy save"),
+        el("h3", {}, t("app.review_legacy_save")),
         el(
           "ul",
           {},
@@ -309,22 +676,18 @@ function render(focus: boolean) {
       el(
         "aside",
         { class: "callout" },
-        el("h3", {}, "Saved metal data unavailable"),
-        el(
-          "p",
-          {},
-          "Load the same market file to reproduce the calculation, or choose different data explicitly.",
-        ),
+        el("h3", {}, t("app.saved_metal_data_unavailable")),
+        el("p", {}, t("app.load_the_same_market_file_to_reproduce")),
         marketPanel(),
       ),
     );
   if (advanced) {
-    if (step === 0) body.append(period());
-    if (step === 1) body.append(wealth());
-    if (step === 2) body.append(paymentsAndPrices());
-    if (step === 3) body.append(results());
+    if (step === 0) content.append(period());
+    if (step === 1) content.append(wealth());
+    if (step === 2) content.append(paymentsAndPrices());
+    if (step === 3) content.append(results());
   } else {
-    body.append(
+    content.append(
       annualView({
         model: annualScope(model),
         step: annualStep,
@@ -357,6 +720,9 @@ function render(focus: boolean) {
           annualStep === 2 ? records("payments", true) : el("div", {}),
         metals: activeMetals(),
         fx: activeFx() ?? bundled,
+        exchange: annualFx(),
+        currencyVersions,
+        currencyControl: annualStep === 0 ? currencyControl() : null,
         comparison,
         comparing: Boolean(
           model.annual?.started &&
@@ -394,20 +760,76 @@ function render(focus: boolean) {
       });
     }
   }
+  const review = annualScope(model);
+  const context =
+    !advanced && model.annual?.started && annualStep !== 0
+      ? el(
+          "aside",
+          { class: "review-context" },
+          el("h2", {}, t("app.review_period")),
+          el(
+            "dl",
+            {},
+            el(
+              "dt",
+              {},
+              tr("Calculation currency", "Devise du calcul", "عملة الحساب"),
+            ),
+            el(
+              "dd",
+              {},
+              el("bdi", { dir: "ltr" }, review.annual?.currency ?? "EUR"),
+            ),
+            el("dt", {}, t("app.working_first_date")),
+            el("dd", {}, el("bdi", {}, localDateLabel(review.period.from))),
+            el("dt", {}, t("app.review_through")),
+            el("dd", {}, el("bdi", {}, localDateLabel(review.period.to))),
+            el("dt", {}, t("app.monetary_nisab")),
+            el(
+              "dd",
+              {},
+              {
+                lower: t("app.lower_of_gold_and_silver"),
+                gold: t("app.gold"),
+                silver: t("app.silver"),
+              }[review.policy.nisab],
+            ),
+          ),
+        )
+      : null;
+  body.append(
+    el(
+      "div",
+      { class: context ? "workgrid has-context" : "workgrid" },
+      content,
+      context,
+    ),
+  );
   const footer = el(
     "footer",
     { class: "shell foot" },
     el(
-      "p",
-      {},
-      "Your session stays in this browser. Export a save before closing the page.",
+      "nav",
+      { class: "links", "aria-label": t("app.resources") },
+      link(
+        t("app.methodology"),
+        "https://github.com/waelbenazzeddine/missed-zakat-calculator/blob/main/docs/FIQH.md",
+      ),
+      link(
+        t("app.financial_sources"),
+        "https://github.com/waelbenazzeddine/missed-zakat-calculator/blob/main/data/SOURCES.md",
+      ),
+      link(
+        t("app.github"),
+        "https://github.com/waelbenazzeddine/missed-zakat-calculator",
+      ),
     ),
     button(
-      "Clear session",
+      t("app.clear_session"),
       () => {
         if (
           !window.confirm(
-            "Clear all information in this session? Exported files remain on your device.",
+            t("app.clear_all_information_in_this_session_exported"),
           )
         )
           return;
@@ -420,19 +842,36 @@ function render(focus: boolean) {
         edit = undefined;
         csv = undefined;
         priceCsv = undefined;
-        feedback("Session cleared.");
+        feedback(t("app.session_cleared"));
         render(true);
       },
       "text-button",
     ),
   );
-  main.append(
+  const options = main.querySelector(".save-actions")!;
+  options.append(
     el(
       "div",
       { class: "mode-control" },
       button(
-        advanced ? "Use annual estimate" : "Advanced calculation",
+        advanced ? t("app.use_annual_estimate") : t("app.advanced_calculation"),
         () => {
+          if (
+            !advanced &&
+            model.annual?.currency &&
+            model.annual.currency !== "EUR"
+          ) {
+            feedback(
+              tr(
+                "Advanced calculation uses EUR and physical-metal pools. Export this calculation before starting a separate session.",
+                "Le calcul avancé utilise des patrimoines en EUR et en métaux physiques. Exportez ce calcul avant de lancer une session séparée.",
+                "يستخدم الحساب المتقدّم أموالًا باليورو ومعادن مادية. صدّر هذا الحساب قبل بدء جلسة منفصلة.",
+              ),
+              true,
+            );
+            render(false);
+            return;
+          }
           advanced = !advanced;
           if (!advanced && !model.annual)
             update({
@@ -447,20 +886,22 @@ function render(focus: boolean) {
         },
         "text-button",
       ),
-      advanced
-        ? el(
-            "small",
-            {},
-            "Detailed records and conditional mathematical bounds",
-          )
-        : null,
     ),
-    nav,
-    body,
   );
-  root.append(top, main, footer);
+  main.append(nav, body);
+  const previous = root.querySelector("main");
+  if (previous) {
+    previous
+      .querySelectorAll(".assessment-scroll, .assessment-table")
+      .forEach((item) => scrollObserver.unobserve(item));
+    previous.replaceWith(main);
+    root.querySelector("footer")?.replaceWith(footer);
+  } else root.append(main, footer);
+  main
+    .querySelectorAll(".assessment-scroll, .assessment-table")
+    .forEach((item) => scrollObserver.observe(item));
   if (focus) {
-    const heading = body.querySelector<HTMLElement>("h2");
+    const heading = content.querySelector<HTMLElement>("h2");
     heading?.setAttribute("tabindex", "-1");
     heading?.focus({ preventScroll: true });
     if (window.scrollY > nav.offsetTop) nav.scrollIntoView({ block: "start" });
@@ -482,7 +923,9 @@ function marketPanel(ordinary = false) {
     accept: ".xlsx,.xml,.json",
     multiple: "",
     class: "visually-hidden",
-    "aria-label": "Load metal data",
+    tabindex: "-1",
+    "aria-hidden": "true",
+    "aria-label": t("app.load_metal_data"),
   });
   input.addEventListener("change", async () => {
     const revision = epoch;
@@ -491,12 +934,10 @@ function marketPanel(ordinary = false) {
     try {
       const active = await loadMetalFiles([...input.files]);
       if (epoch !== revision)
-        throw new Error(
-          "The session changed while loading. Select the files again.",
-        );
+        throw new Error(t("app.the_session_changed_while_loading_select_the"));
       update({ ...model, metalDataset: active.version });
       metals = active;
-      feedback("Historical metal data loaded.");
+      feedback(t("app.historical_metal_data_loaded"));
     } catch (issue) {
       feedback(validationMessage(issue), true);
     } finally {
@@ -505,9 +946,9 @@ function marketPanel(ordinary = false) {
     }
   });
   const selection = select("annualNisab", model.policy.nisab, [
-    ["lower", "Lower of gold and silver"],
-    ["silver", "Silver"],
-    ["gold", "Gold"],
+    ["lower", t("app.lower_of_gold_and_silver")],
+    ["silver", t("app.silver")],
+    ["gold", t("app.gold")],
   ]);
   selection.addEventListener("change", () => {
     update({ ...model, policy: { ...model.policy, nisab: selection.value } });
@@ -516,8 +957,10 @@ function marketPanel(ordinary = false) {
   return el(
     "section",
     { class: "record-section market-panel" },
-    ordinary ? el("h3", {}, "Historical Nisab") : el("h3", {}, "Metal data"),
-    ordinary ? field("Monetary Nisab", selection) : null,
+    ordinary
+      ? el("h3", {}, t("app.historical_nisab"))
+      : el("h3", {}, t("app.metal_data")),
+    ordinary ? field(t("app.monetary_nisab"), selection) : null,
     active
       ? el(
           "p",
@@ -525,8 +968,8 @@ function marketPanel(ordinary = false) {
           active.source +
             " · " +
             (active.frequency === "monthly"
-              ? "monthly averages for estimates"
-              : "dated reference quotes") +
+              ? t("app.monthly_averages_for_estimates")
+              : t("app.dated_reference_quotes")) +
             " · " +
             active.observations[0][0] +
             " to " +
@@ -538,57 +981,58 @@ function marketPanel(ordinary = false) {
       : el(
           "p",
           { class: "muted" },
-          "Choose a market dataset for automatic Nisab or enter your own dated prices.",
+          t("app.choose_market_dataset_for_automatic_nisab_or"),
         ),
     active === bundledMetals
       ? el(
           "p",
           { class: "muted" },
-          "Retrieved " +
-            bundledMetals.metadata.retrieved +
-            ". " +
+          t(
+            "app.retrieved",
+            bundledMetals.metadata.retrieved,
             marketFreshness(bundledMetals.metadata.last),
+          ),
         )
       : null,
     ordinary
       ? el(
           "p",
           { class: "muted" },
-          "ECB exchange rates · latest available " +
-            (activeFx() ?? bundled).metadata.last +
-            " · retrieved " +
-            (activeFx() ?? bundled).metadata.retrieved +
-            ". " +
+          t(
+            "app.ecb_exchange_rates_latest_available_retrieved",
+            (activeFx() ?? bundled).metadata.last,
+            (activeFx() ?? bundled).metadata.retrieved,
             marketFreshness(
               (activeFx() ?? bundled).metadata.last,
               activeFx() ?? bundled,
             ),
+          ),
         )
       : null,
     model.metalDataset !== bundledMetals.version
-      ? button("Use bundled daily prices", () => {
+      ? button(t("app.use_bundled_daily_prices"), () => {
           update({ ...model, metalDataset: bundledMetals.version });
-          feedback("Bundled daily metal prices are active.");
+          feedback(t("app.bundled_daily_metal_prices_are_active"));
           render(false);
         })
       : null,
     el(
       "details",
       {},
-      el("summary", {}, "Other price sources"),
+      el("summary", {}, t("app.other_price_sources")),
       el(
         "div",
         { class: "actions" },
-        link("Download World Bank monthly prices", PINK_FILE),
-        button("Load metal data", () => input.click()),
+        link(t("app.download_world_bank_monthly_prices"), PINK_FILE),
+        button(t("app.load_metal_data"), () => input.click()),
         input,
         fxPicker(),
         model.metalDataset
           ? button(
-              "Use manual quotes only",
+              t("app.use_manual_quotes_only"),
               () => {
                 update({ ...model, metalDataset: undefined });
-                feedback("Manual price records are active.");
+                feedback(t("app.manual_price_records_are_active"));
                 render(false);
               },
               "text-button",
@@ -596,25 +1040,21 @@ function marketPanel(ordinary = false) {
           : null,
       ),
       link(
-        "Public dataset refresh history",
+        t("app.public_dataset_refresh_history"),
         "https://github.com/waelbenazzeddine/missed-zakat-calculator/actions/workflows/market-data.yml",
       ),
-      el(
-        "p",
-        {},
-        "Monthly prices are estimates for the month of the assessment. Use a dated quote if savings were close to Nisab. Load official CBAR daily XML files together, or a separately prepared market JSON file.",
-      ),
+      el("p", {}, t("app.monthly_prices_are_estimates_for_the_month")),
       el(
         "p",
         {},
         link(
-          "National Bank of Ukraine · open data and license",
+          t("app.national_bank_of_ukraine_open_data_and"),
           bundledMetals.metadata.catalog,
         ),
         " · ",
-        link("World Bank Pink Sheet", PINK_PAGE),
+        link(t("app.world_bank_pink_sheet"), PINK_PAGE),
         " · ",
-        link("Central Bank of Azerbaijan", CBAR_PAGE),
+        link(t("app.central_bank_of_azerbaijan"), CBAR_PAGE),
       ),
     ),
     ordinary ? records("prices", true) : null,
@@ -624,23 +1064,25 @@ function marketPanel(ordinary = false) {
 function marketFreshness(latest: string, fx?: FxDataset) {
   const today = localDate();
   const age = ordinal(today) - ordinal(latest);
-  if (age <= 0) return "The latest reference date is available.";
+  if (age <= 0) return t("app.the_latest_reference_date_is_available");
   if (age > 10)
-    return "Recent coverage is stale. Historical observations remain usable.";
+    return t("app.recent_coverage_is_stale_historical_observations_remain");
   const weekday = new Date(today + "T00:00:00Z").getUTCDay();
   if (fx && (weekday === 0 || weekday === 6 || fx.closures.includes(today)))
-    return "Today is a market closure for this series.";
+    return t("app.today_is_market_closure_for_this_series");
   return age <= (fx ? 4 : 1)
-    ? "The latest release may still be pending."
-    : "Recent reference dates are missing from this snapshot.";
+    ? t("app.the_latest_release_may_still_be_pending")
+    : t("app.recent_reference_dates_are_missing_from_this");
 }
 
-function fxPicker() {
+function fxPicker(currency: "USD" | "GBP" | "CAD" | "CHF" = "USD") {
   const input = el("input", {
     type: "file",
     accept: ".json",
-    "aria-label": "Load original ECB snapshot",
+    "aria-label": t("app.load_original_ecb_snapshot"),
     class: "visually-hidden",
+    tabindex: "-1",
+    "aria-hidden": "true",
   });
   input.addEventListener("change", async () => {
     const file = input.files?.[0];
@@ -648,14 +1090,20 @@ function fxPicker() {
     importing = true;
     const revision = epoch;
     try {
-      const restored = await readFxFile(file);
+      const restored = await readFxFile(file, currency);
       if (revision !== epoch)
-        throw new Error("The session changed while loading the snapshot.");
-      if (restored.metadata.version !== model.dataset)
-        throw new Error("Choose the exact ECB version recorded in this save.");
-      archivedFx = restored;
+        throw new Error(
+          t("app.the_session_changed_while_loading_the_snapshot"),
+        );
+      if (
+        restored.metadata.version !==
+        (currency === "USD" ? model.dataset : model.annual?.currencyDataset)
+      )
+        throw new Error(t("app.choose_the_exact_ecb_version_recorded_in"));
+      if (currency === "USD") archivedFx = restored;
+      else archivedAnnualFx = restored;
       update(model);
-      feedback("Original ECB snapshot restored.");
+      feedback(t("app.original_ecb_snapshot_restored"));
     } catch (issue) {
       feedback(validationMessage(issue), true);
     } finally {
@@ -666,7 +1114,7 @@ function fxPicker() {
   return el(
     "span",
     { class: "file-control" },
-    button("Load original ECB snapshot", () => input.click()),
+    button(t("app.load_original_ecb_snapshot"), () => input.click()),
     input,
   );
 }
@@ -684,19 +1132,19 @@ function actions(next: number, label: string) {
   return el(
     "div",
     { class: "actions continuation" },
-    step > 0 ? button("Back", () => navigate(step - 1)) : null,
+    step > 0 ? button(t("app.back"), () => navigate(step - 1)) : null,
     button(label, () => navigate(next), "primary"),
   );
 }
 
 function period() {
   const section = start(
-    "Set your calculation period",
-    "Choose the historical dates and the policy that applies to your wealth.",
+    t("app.set_your_calculation_period"),
+    t("app.choose_the_historical_dates_and_the_policy"),
   );
   const form = el("form", {
     class: "settings",
-    "aria-label": "Calculation settings",
+    "aria-label": t("app.calculation_settings"),
   });
   const warnings = el("p", { role: "alert", class: "error" });
   const { policy } = model;
@@ -705,35 +1153,35 @@ function period() {
   const advanced = el(
     "details",
     {},
-    el("summary", {}, "Calendar, debt and continuity assumptions"),
+    el("summary", {}, t("app.calendar_debt_and_continuity_assumptions")),
     el(
       "div",
       { class: "fields two" },
       field(
-        "Within-day Hawl interruptions",
+        t("app.within_day_hawl_interruptions"),
         select("basis", policy.basis, [
-          ["conservative", "Allow gaps in unconfirmed continuity"],
-          ["daily", "Assume end-of-day continuity"],
+          ["conservative", t("app.allow_gaps_in_unconfirmed_continuity")],
+          ["daily", t("app.assume_end_of_day_continuity")],
         ]),
       ),
       field(
-        "Tabular Hijri convention",
+        t("app.tabular_hijri_convention"),
         select("offset", shift, [
-          ["0", "Civil tabular"],
-          ["-2", "Civil tabular −2 days"],
-          ["-1", "Civil tabular −1 day"],
-          ["1", "Civil tabular +1 day"],
-          ["2", "Civil tabular +2 days"],
-          ["alternatives", "Compare tabular offsets −2 to +2"],
+          ["0", t("app.civil_tabular")],
+          ["-2", t("app.civil_tabular_days")],
+          ["-1", t("app.civil_tabular_day")],
+          ["1", t("app.civil_tabular_day_2")],
+          ["2", t("app.civil_tabular_days_2")],
+          ["alternatives", t("app.compare_tabular_offsets_to")],
         ]),
       ),
       field(
-        "USD exchange-rate convention",
+        t("app.usd_exchange_rate_convention"),
         select("fx", policy.fx, [
-          ["exact", "Use the dated ECB observation"],
+          ["exact", t("app.use_the_dated_ecb_observation")],
           [
             "closure-reference",
-            "Allow a recent reference on documented closures",
+            t("app.allow_recent_reference_on_documented_closures"),
           ],
         ]),
       ),
@@ -741,11 +1189,11 @@ function period() {
     el(
       "p",
       { class: "muted" },
-      "The calculation uses one lunar year, 2.5% and continuous eligibility. It makes no deduction for unpaid debt. The civil tabular calendar can differ from a local moon-sighting calendar.",
+      t("app.the_calculation_uses_one_lunar_year_and"),
     ),
     toggle(
       "independent",
-      "I have confirmed that any separate wealth pools can be assessed independently",
+      t("app.have_confirmed_that_any_separate_wealth_pools"),
       policy.independent,
     ),
   );
@@ -753,36 +1201,43 @@ function period() {
     el(
       "div",
       { class: "fields three" },
-      field("First date", valueInput("first", model.period.from, "date", true)),
       field(
-        "Reference date",
+        t("app.first_date"),
+        valueInput("first", model.period.from, "date", true),
+      ),
+      field(
+        t("app.reference_date"),
         valueInput("last", model.period.to, "date", true),
       ),
       field(
-        "Monetary Nisab",
+        t("app.monetary_nisab"),
         select("nisab", model.policy.nisab, [
-          ["lower", "Lower of gold and silver"],
-          ["gold", "Gold · 85 g pure"],
-          ["silver", "Silver · 595 g pure"],
+          ["lower", t("app.lower_of_gold_and_silver")],
+          ["gold", t("app.gold_pure")],
+          ["silver", t("app.silver_pure")],
         ]),
       ),
     ),
     el(
       "p",
       { class: "context" },
-      "Gold and silver bullion can be tracked in pure grams when independently assessed. Wealth owned before puberty can be included.",
+      t("app.gold_and_silver_bullion_can_be_tracked"),
     ),
     advanced,
     warnings,
     el(
       "div",
       { class: "actions continuation" },
-      el("button", { type: "submit", class: "primary" }, "Save and continue"),
+      el(
+        "button",
+        { type: "submit", class: "primary" },
+        t("app.save_and_continue"),
+      ),
     ),
   );
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    const data = new FormData(form);
+    const data = formData(form);
     const get = (key: string) => String(data.get(key));
     try {
       update({
@@ -817,25 +1272,21 @@ function period() {
     el(
       "aside",
       { class: "callout" },
-      el("h3", {}, "Policy sources"),
-      el(
-        "p",
-        {},
-        "The lower-threshold ruling and gold- and silver-based views differ. The software policy is awaiting independent scholarly review.",
-      ),
+      el("h3", {}, t("app.policy_sources")),
+      el("p", {}, t("app.the_lower_threshold_ruling_and_gold_and")),
       el(
         "div",
         { class: "links" },
         link(
-          "Ibn Baz on monetary Nisab",
+          t("app.ibn_baz_on_monetary_nisab"),
           "https://binbaz.org.sa/fatwas/5774/%D9%85%D9%82%D8%AF%D8%A7%D8%B1-%D9%86%D8%B5%D8%A7%D8%A8-%D8%A7%D9%84%D8%B9%D9%85%D9%84%D8%A9-%D8%A7%D9%84%D9%88%D8%B1%D9%82%D9%8A%D8%A9",
         ),
         link(
-          "Islamweb on the threshold conventions",
+          t("app.islamweb_on_the_threshold_conventions"),
           "https://www.islamweb.net/en/fatwa/86321/",
         ),
         link(
-          "US Naval Observatory calendar",
+          t("app.us_naval_observatory_calendar"),
           "https://aa.usno.navy.mil/data/islamic_observances",
         ),
       ),
@@ -845,7 +1296,7 @@ function period() {
 }
 
 function records(key: RowKey, collapsed = false) {
-  const [title, singular] = names[key];
+  const [title, singular] = names()[key];
   const items = model[key];
   const body = el("div", { class: "records-body" });
   if (!items.length)
@@ -866,7 +1317,7 @@ function records(key: RowKey, collapsed = false) {
         ...visible.map((row) => {
           const [title, detail] = rowSummary(key, row, model);
           const modify = button(
-            "Edit",
+            t("app.edit"),
             () => {
               edit = { key, id: row.id };
               render(false);
@@ -876,9 +1327,9 @@ function records(key: RowKey, collapsed = false) {
             },
             "text-button",
           );
-          modify.setAttribute("aria-label", "Edit " + singular + " " + title);
+          modify.setAttribute("aria-label", t("app.edit_2", singular, title));
           const remove = button(
-            "Delete",
+            t("app.delete"),
             () => {
               try {
                 update({
@@ -886,7 +1337,7 @@ function records(key: RowKey, collapsed = false) {
                   [key]: items.filter((item) => item.id !== row.id),
                 });
                 edit = undefined;
-                feedback("Record deleted.");
+                feedback(t("app.record_deleted"));
               } catch (issue) {
                 feedback(validationMessage(issue), true);
               }
@@ -894,7 +1345,7 @@ function records(key: RowKey, collapsed = false) {
             },
             "text-button",
           );
-          remove.setAttribute("aria-label", "Delete " + singular + " " + title);
+          remove.setAttribute("aria-label", t("app.delete_2", singular, title));
           return el(
             "li",
             {},
@@ -910,11 +1361,11 @@ function records(key: RowKey, collapsed = false) {
       ),
     );
     if (visible.length < items.length) {
-      const previous = button("Previous records", () => {
+      const previous = button(t("app.previous_records"), () => {
         recordPages[key] = page - 1;
         render(false);
       });
-      const next = button("More records", () => {
+      const next = button(t("app.more_records"), () => {
         recordPages[key] = page + 1;
         render(false);
       });
@@ -953,7 +1404,7 @@ function records(key: RowKey, collapsed = false) {
             : [...items, row];
           update({ ...model, [key]: rows });
           edit = undefined;
-          feedback("Saved " + singular + ".");
+          feedback(t("app.saved", singular));
           render(false);
         },
         () => {
@@ -964,7 +1415,7 @@ function records(key: RowKey, collapsed = false) {
     );
   } else {
     body.append(
-      button("Add " + singular, () => {
+      button(t("app.add", singular), () => {
         edit = { key, id: null };
         render(false);
         document
@@ -992,8 +1443,8 @@ function records(key: RowKey, collapsed = false) {
 
 function wealth() {
   const section = start(
-    "Record what you know",
-    "Add dated amounts and use a period limit only when it applies throughout the stated dates.",
+    t("app.record_what_you_know"),
+    t("app.add_dated_amounts_and_use_period_limit"),
   );
   section.append(
     records("observations"),
@@ -1002,7 +1453,7 @@ function wealth() {
     records("events", true),
     records("flows", true),
     csvPanel(),
-    actions(2, "Continue to payments and prices"),
+    actions(2, t("app.continue_to_payments_and_prices")),
   );
   return section;
 }
@@ -1011,35 +1462,35 @@ function csvPanel() {
   const panel = el(
     "details",
     { class: "record-section" },
-    el("summary", {}, "Import a transaction CSV"),
+    el("summary", {}, t("app.import_transaction_csv")),
   );
   panel.append(
     el(
       "p",
       { class: "muted" },
-      "Use comma-separated rows with ISO dates, signed EUR amounts and confirmed categories. Include both sides of any same-day internal transfer.",
+      t("app.use_comma_separated_rows_with_iso_dates"),
     ),
-    filePicker("csv", "Load transaction CSV"),
+    filePicker("csv", t("app.load_transaction_csv")),
   );
   if (!csv) return panel;
   panel.open = true;
   const rows = csv;
   const choices = [
-    ["", "Choose column"],
+    ["", t("app.choose_column")],
     ...rows[0].map((entry) => [entry, entry]),
   ] as [string, string][];
   const form = el(
     "form",
     { class: "editor" },
-    el("h4", {}, "Column mapping"),
+    el("h4", {}, t("app.column_mapping")),
     el(
       "div",
       { class: "fields three" },
-      field("Date column", select("date", "", choices)),
-      field("Signed amount column", select("amount", "", choices)),
-      field("Category column", select("category", "", choices)),
+      field(t("app.date_column"), select("date", "", choices)),
+      field(t("app.signed_amount_column"), select("amount", "", choices)),
+      field(t("app.category_column"), select("category", "", choices)),
       field(
-        "EUR wealth pool",
+        t("app.eur_wealth_pool"),
         select(
           "pool",
           model.pools[0].id,
@@ -1049,36 +1500,38 @@ function csvPanel() {
         ),
       ),
       field(
-        "First transaction date",
+        t("app.first_transaction_date"),
         valueInput("from", civil(ordinal(model.period.from) + 1), "date", true),
       ),
       field(
-        "Last transaction date",
+        t("app.last_transaction_date"),
         valueInput("to", model.period.to, "date", true),
       ),
       field(
-        "Aggregate opening wealth at previous close",
+        t("app.aggregate_opening_wealth_at_previous_close"),
         valueInput("opening", "", "text", true),
       ),
     ),
-    toggle(
-      "coverage",
-      "These records cover all net changes in this pool for the selected dates",
-      false,
-    ),
+    toggle("coverage", t("app.these_records_cover_all_net_changes_in"), false),
   );
   const message = el("p", { role: "alert", class: "error" });
   form.append(
     message,
-    el("button", { type: "submit", class: "primary" }, "Import movements"),
+    el(
+      "button",
+      { type: "submit", class: "primary" },
+      t("app.import_movements"),
+    ),
   );
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    const data = new FormData(form);
+    const data = formData(form);
     const get = (key: string) => String(data.get(key));
     try {
       if (!data.has("coverage"))
-        throw new Error("Confirm complete coverage of the transaction period.");
+        throw new Error(
+          t("app.confirm_complete_coverage_of_the_transaction_period"),
+        );
       update(
         importTransactions(model, rows, {
           poolId: get("pool"),
@@ -1091,7 +1544,7 @@ function csvPanel() {
         }),
       );
       csv = undefined;
-      feedback("Transaction reconstruction imported.");
+      feedback(t("app.transaction_reconstruction_imported"));
       render(false);
     } catch (issue) {
       message.textContent = validationMessage(issue);
@@ -1103,13 +1556,13 @@ function csvPanel() {
 
 function paymentsAndPrices() {
   const section = start(
-    "Record payments and prices",
-    "Link payments to the relevant due dates and supply quotes or price ranges for historical metal valuations.",
+    t("app.record_payments_and_prices"),
+    t("app.link_payments_to_the_relevant_due_dates"),
   );
   const meta = (activeFx() ?? bundled).metadata;
   const complete = toggle(
     "completeLedger",
-    "I have accounted for all payments that could apply, including any with uncertain dates or amounts",
+    t("app.have_accounted_for_all_payments_that_could"),
     model.policy.paymentsComplete,
   );
   complete.querySelector("input")!.addEventListener("change", (event) => {
@@ -1130,32 +1583,26 @@ function paymentsAndPrices() {
     el(
       "aside",
       { class: "callout" },
-      el("h3", {}, "Bundled market data"),
+      el("h3", {}, t("app.bundled_market_data")),
       el(
         "p",
         {},
-        "European Central Bank · " +
-          meta.count.toLocaleString("en") +
-          " business-day USD-per-EUR observations from " +
-          meta.first +
-          " through " +
-          meta.last +
-          ". Retrieved " +
-          meta.retrieved +
-          ".",
+        t(
+          "app.european_central_bank_business_day_usd_per",
+          meta.count.toLocaleString("en"),
+          meta.first,
+          meta.last,
+          meta.retrieved,
+        ),
       ),
-      el(
-        "p",
-        {},
-        "Dated metal quotes apply to their effective date. Monthly averages are available in the annual estimate.",
-      ),
+      el("p", {}, t("app.dated_metal_quotes_apply_to_their_effective")),
       el("p", {}, marketFreshness(meta.last, activeFx() ?? bundled)),
       link(
-        "ECB reference rates and publication rules",
+        t("app.ecb_reference_rates_and_publication_rules"),
         "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html",
       ),
     ),
-    actions(3, "Review calculation"),
+    actions(3, t("app.review_calculation")),
   );
   return section;
 }
@@ -1164,15 +1611,15 @@ function pricePanel() {
   const panel = el(
     "details",
     { class: "record-section" },
-    el("summary", {}, "Import a historical price CSV"),
+    el("summary", {}, t("app.import_historical_price_csv")),
   );
   panel.append(
     el(
       "p",
       { class: "muted" },
-      "Use columns date, benchmark, and value. Enter gold and silver in EUR per pure gram or usd in USD per EUR. Import only dated observations.",
+      t("app.use_columns_date_benchmark_and_value_enter"),
     ),
-    filePicker("prices", "Load historical price CSV"),
+    filePicker("prices", t("app.load_historical_price_csv")),
   );
   if (!priceCsv) return panel;
   const rows = priceCsv;
@@ -1180,22 +1627,26 @@ function pricePanel() {
   const message = el("p", { role: "alert", class: "error" });
   const form = el(
     "form",
-    { class: "editor", "aria-label": "Historical price CSV" },
+    { class: "editor", "aria-label": t("app.historical_price_csv") },
     el(
       "div",
       { class: "fields two" },
-      field("CSV price source", valueInput("source", "", "text", true)),
+      field(t("app.csv_price_source"), valueInput("source", "", "text", true)),
       field(
-        "CSV retrieval date (optional)",
+        t("app.csv_retrieval_date_optional"),
         valueInput("retrieved", "", "date"),
       ),
     ),
     message,
-    el("button", { type: "submit", class: "primary" }, "Import dated prices"),
+    el(
+      "button",
+      { type: "submit", class: "primary" },
+      t("app.import_dated_prices"),
+    ),
   );
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    const data = new FormData(form);
+    const data = formData(form);
     try {
       update(
         importPrices(
@@ -1206,7 +1657,7 @@ function pricePanel() {
         ),
       );
       priceCsv = undefined;
-      feedback("Historical prices imported.");
+      feedback(t("app.historical_prices_imported"));
       render(false);
     } catch (issue) {
       message.textContent = validationMessage(issue);
@@ -1218,8 +1669,8 @@ function pricePanel() {
 
 function results() {
   const stage = start(
-    "Review your calculation",
-    "Check the period, wealth evidence, and ledger before calculating.",
+    t("app.review_your_calculation"),
+    t("app.check_the_period_wealth_evidence_and_ledger"),
   );
   const summary = el(
     "dl",
@@ -1227,40 +1678,41 @@ function results() {
     el(
       "div",
       {},
-      el("dt", {}, "Period"),
+      el("dt", {}, t("app.period")),
       el("dd", {}, model.period.from + " to " + model.period.to),
     ),
     el(
       "div",
       {},
-      el("dt", {}, "Monetary Nisab"),
+      el("dt", {}, t("app.monetary_nisab")),
       el(
         "dd",
         {},
         model.policy.nisab === "lower"
-          ? "Lower of gold and silver"
+          ? t("app.lower_of_gold_and_silver")
           : model.policy.nisab === "gold"
-            ? "Gold"
-            : "Silver",
+            ? t("app.gold")
+            : t("app.silver"),
       ),
     ),
     el(
       "div",
       {},
-      el("dt", {}, "Wealth evidence"),
+      el("dt", {}, t("app.wealth_evidence")),
       el(
         "dd",
         {},
-        model.observations.length +
-          " observations · " +
-          model.constraints.length +
-          " period limits",
+        t(
+          "app.observations_period_limits",
+          model.observations.length,
+          model.constraints.length,
+        ),
       ),
     ),
     el(
       "div",
       {},
-      el("dt", {}, "Payment and price records"),
+      el("dt", {}, t("app.payment_and_price_records")),
       el(
         "dd",
         {},
@@ -1272,7 +1724,7 @@ function results() {
     ),
   );
   const calculateButton = button(
-    worker ? "Calculating…" : "Calculate Zakat",
+    worker ? t("app.calculating") : t("app.calculate_zakat"),
     () => startCalculation("advanced"),
     "primary",
   );
@@ -1282,7 +1734,7 @@ function results() {
     el(
       "div",
       { class: "actions continuation" },
-      button("Back", () => navigate(2)),
+      button(t("app.back"), () => navigate(2)),
       calculateButton,
     ),
   );
@@ -1290,7 +1742,10 @@ function results() {
   return stage;
 }
 
-function startCalculation(mode: "advanced" | "assisted" = "advanced") {
+function startCalculation(
+  mode: "advanced" | "assisted" = "advanced",
+  focusResult = true,
+) {
   if (mode === "assisted") attemptedAnnual = epoch;
   try {
     const active = new CalculationWorker();
@@ -1304,19 +1759,24 @@ function startCalculation(mode: "advanced" | "assisted" = "advanced") {
       else if ("comparison" in reply) comparison = reply.comparison;
       else feedback(reply.error, true);
       render(false);
-      if ((advanced && step === 3) || (!advanced && annualStep === 3))
+      if (
+        focusResult &&
+        ((advanced && step === 3) || (!advanced && annualStep === 3))
+      )
         document.querySelector<HTMLElement>(".result-state")?.focus();
     };
     active.onmessage = (event: MessageEvent<WorkerReply>) => finish(event.data);
     active.onerror = () =>
       finish({
-        error: "The calculation worker could not start in this browser.",
+        error: t("app.the_calculation_worker_could_not_start_in"),
       });
     active.postMessage({
       model,
       dataset: activeFx() ?? bundled,
       metals: activeMetals(),
       mode,
+      exchange: annualFx(),
+      language: language(),
     } satisfies WorkerRequest);
   } catch (issue) {
     worker?.terminate();
@@ -1326,5 +1786,9 @@ function startCalculation(mode: "advanced" | "assisted" = "advanced") {
   render(false);
 }
 
+const savedLanguage = readPreference(languagePreference);
+applyLanguage(
+  chooseLanguage(savedLanguage ? [savedLanguage] : navigator.languages),
+);
 setTheme();
 render(false);

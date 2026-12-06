@@ -1,3 +1,4 @@
+import { diagnostic, isolate, tr } from "./i18n";
 import { annualDates } from "./annual";
 import { workingDate } from "./approximate-date";
 import { civil, ordinal } from "./calendar";
@@ -56,7 +57,11 @@ export function scenarioSchedule(
           : workingDate(plan.start, choices.start)))
       : model.period.from;
   if (from > model.period.to)
-    return { issue: "The evaluated start is after the review date." };
+    return {
+      issue: diagnostic(
+        "reconstruction.the_evaluated_start_is_after_the_review",
+      ),
+    };
   const interruptions = plan.interruptions
     .map((entry, i) => ({
       ...entry,
@@ -80,8 +85,9 @@ export function scenarioSchedule(
       (window.belowThrough && window.belowThrough < window.from)
     )
       return {
-        issue:
-          "The evaluated drop and recovery dates overlap or are out of order.",
+        issue: diagnostic(
+          "reconstruction.the_evaluated_drop_and_recovery_dates_overlap",
+        ),
       };
     last = window.resumed ?? "9999";
   }
@@ -94,19 +100,26 @@ export function scenarioSchedule(
   };
 }
 
-export const methodNames: Record<Assistance["method"], string> = {
-  none: "Leave missing balances unknown",
-  linear: "Interpolate between dated balances",
-  stable: "Use the preceding balance between observations",
-  events: "Interpolate after accounting for reported events",
-  flows: "Use reported net movements within a covered period",
-};
+export const methodNames = (): Record<Assistance["method"], string> => ({
+  none: diagnostic("reconstruction.leave_missing_balances_unknown"),
+  linear: diagnostic("reconstruction.interpolate_between_dated_balances"),
+  stable: diagnostic(
+    "reconstruction.use_the_preceding_balance_between_observations",
+  ),
+  events: diagnostic(
+    "reconstruction.interpolate_after_accounting_for_reported_events",
+  ),
+  flows: diagnostic(
+    "reconstruction.use_reported_net_movements_within_covered_period",
+  ),
+});
 
 export type ProjectionLine = {
   date: string;
   amount?: Band;
   source: string;
   observation?: AnnualRow["wealth"];
+  datedObservation?: boolean;
   issue?: string;
 };
 type Anchor = {
@@ -116,6 +129,7 @@ type Anchor = {
   source: string;
   kind: NonNullable<AnnualRow["wealth"]>["kind"];
   key: string;
+  datedObservation?: boolean;
 };
 const outgoing = new Set(["expense", "valuation-fall"]);
 const neutral = new Set([
@@ -180,7 +194,9 @@ export function projectWealth(
     )
   )
     methodIssues.add(
-      "Regular income and net savings periods overlap. Keep one regular savings record for each period.",
+      diagnostic(
+        "reconstruction.regular_income_and_net_savings_periods_overlap",
+      ),
     );
   const anchors = new Map<number, Anchor>();
   const pool = model.pools.find((row) => row.unit === "EUR");
@@ -210,7 +226,12 @@ export function projectWealth(
   for (const row of limits) {
     const value = limit(row.from);
     if (value.hi !== null && value.lo > value.hi)
-      issues.add("Wealth constraints disagree around " + row.from + ".");
+      issues.add(
+        diagnostic(
+          "reconstruction.wealth_constraints_disagree_around",
+          row.from,
+        ),
+      );
   }
   function addAnchor(entry: Anchor) {
     const previous = anchors.get(entry.day);
@@ -220,9 +241,10 @@ export function projectWealth(
     );
     if (feasible.hi !== null && feasible.hi < feasible.lo) {
       issues.add(
-        "Balance evidence disagrees on " +
-          entry.date +
-          ". Review the date or amount.",
+        diagnostic(
+          "reconstruction.balance_evidence_disagrees_on_review_the_date",
+          entry.date,
+        ),
       );
       return;
     }
@@ -239,8 +261,8 @@ export function projectWealth(
         key: "balance:" + row.date,
         source:
           row.wealth.kind === "exact"
-            ? "Exact reported balance"
-            : "Reported assessment balance",
+            ? diagnostic("reconstruction.exact_reported_balance")
+            : diagnostic("reconstruction.reported_assessment_balance"),
       });
   for (const row of help.memories) {
     const key = "memory:" + row.id;
@@ -252,17 +274,18 @@ export function projectWealth(
       value: band(row.value),
       key,
       kind: row.kind,
+      datedObservation: row.when.from === row.when.to,
       source:
         row.when.from === row.when.to
           ? row.kind === "exact"
-            ? "Exact dated balance"
-            : "Remembered balance"
-          : "Remembered balance placed on " +
-            when +
-            " within " +
-            row.when.from +
-            " to " +
-            row.when.to,
+            ? diagnostic("reconstruction.exact_dated_balance")
+            : diagnostic("assistant-ui.remembered_balance")
+          : diagnostic(
+              "reconstruction.remembered_balance_placed_on_within_to",
+              when,
+              row.when.from,
+              row.when.to,
+            ),
     });
   }
   const dated = [...anchors.values()].sort((a, b) => a.day - b.day);
@@ -315,11 +338,11 @@ export function projectWealth(
         amountAt(left) + net(left.day, right.day) !== amountAt(right)
       )
         methodIssues.add(
-          "Recorded net movements do not reconcile the balances on " +
-            left.date +
-            " and " +
-            right.date +
-            ".",
+          diagnostic(
+            "reconstruction.recorded_net_movements_do_not_reconcile_the",
+            left.date,
+            right.date,
+          ),
         );
     }
   }
@@ -333,30 +356,40 @@ export function projectWealth(
         amount: { lo: amount, hi: amount },
         source: direct.source,
         observation: balanceOf(direct),
+        datedObservation: direct.datedObservation,
       };
     }
     const clamp = limit(date);
     const review = considerReview ? reviews.get(date) : undefined;
     if (review?.decision === "rejected")
-      return { date, source: "Left unknown by you" };
+      return { date, source: diagnostic("reconstruction.left_unknown_by_you") };
     if (review?.decision === "edited" && review.value) {
       const edited = band(review.value);
       if (edited.lo < clamp.lo || (clamp.hi !== null && edited.hi! > clamp.hi))
         return {
           date,
-          source: "Your edited proposal",
-          issue: "The edited amount conflicts with a wealth limit.",
+          source: diagnostic("reconstruction.your_edited_proposal"),
+          issue: diagnostic(
+            "reconstruction.the_edited_amount_conflicts_with_wealth_limit",
+          ),
         };
-      return { date, amount: edited, source: "Your edited reconstruction" };
+      return {
+        date,
+        amount: edited,
+        source: diagnostic("reconstruction.your_edited_reconstruction"),
+      };
     }
     const rightIndex = dated.findIndex((entry) => entry.day > day);
     const right = rightIndex >= 0 ? dated[rightIndex] : undefined;
     const left = dated[rightIndex < 0 ? dated.length - 1 : rightIndex - 1];
     let proposed: bigint | undefined;
-    let source = methodNames[method];
+    let source = methodNames()[method];
     if (method === "flows" && left && covered(left.day, day)) {
       proposed = amountAt(left) + net(left.day, day);
-      source = "Opening balance on " + left.date + " plus reported net changes";
+      source = diagnostic(
+        "reconstruction.opening_balance_on_plus_reported_net_changes",
+        left.date,
+      );
     } else if (method !== "flows" && method !== "none" && left && right) {
       const a = amountAt(left);
       const b = amountAt(right);
@@ -369,12 +402,20 @@ export function projectWealth(
               BigInt(right.day - left.day) +
             (method === "events" ? net(left.day, day) : 0n);
       source =
-        methodNames[method] + " · " + left.date + " through " + right.date;
+        methodNames()[method] +
+        " · " +
+        isolate(left.date) +
+        tr(" through ", " au ", " إلى ") +
+        isolate(right.date);
     }
     if (proposed === undefined) {
       if (clamp.hi !== null && clamp.lo <= clamp.hi)
-        return { date, source: "User-reported period range", amount: clamp };
-      return { date, source: "Unknown balance" };
+        return {
+          date,
+          source: diagnostic("reconstruction.user_reported_period_range"),
+          amount: clamp,
+        };
+      return { date, source: diagnostic("reconstruction.unknown_balance") };
     }
     if (
       proposed < 0n ||
@@ -386,8 +427,12 @@ export function projectWealth(
         source,
         issue:
           proposed < 0n
-            ? "These assumptions imply negative wealth."
-            : "This proposal conflicts with a reported wealth limit.",
+            ? diagnostic(
+                "reconstruction.these_assumptions_imply_negative_wealth",
+              )
+            : diagnostic(
+                "reconstruction.this_proposal_conflicts_with_reported_wealth_limit",
+              ),
       };
     return { date, source, amount: { lo: proposed, hi: proposed } };
   }

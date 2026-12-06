@@ -1,3 +1,4 @@
+import { diagnostic } from "./i18n";
 import { civil, ordinal } from "./calendar";
 import type { Asset, Pool, Save } from "./schema";
 import {
@@ -91,7 +92,7 @@ export function evidence(
     const fixed = kind && {
       band: point(NISAB_MASS[kind] * SCALE),
       continuous: true,
-      provenance: ["Pure " + kind + " mass"],
+      provenance: [diagnostic("evidence.pure_mass", kind)],
       missing: false,
     };
     return {
@@ -130,7 +131,7 @@ export function evidence(
     const amount = band(row.total);
     overlap(row.from, row.to, (day) => {
       day.wealth = intersect(day.wealth, amount);
-      day.method.push("Period-wide wealth constraint");
+      day.method.push(diagnostic("evidence.period_wide_wealth_constraint"));
     });
     for (
       let i = Math.max(0, indexOf(row.from));
@@ -153,7 +154,7 @@ export function evidence(
     overlap(row.from, row.to, (day) => {
       day.required = true;
       day.continuous = true;
-      day.method.push("Attested continuous eligibility");
+      day.method.push(diagnostic("evidence.attested_continuous_eligibility"));
     });
   }
   for (const event of model.events.filter((item) => item.poolId === pool.id)) {
@@ -169,21 +170,23 @@ export function evidence(
     day.wealth = intersect(day.wealth, band(row.total));
     day.method.push(
       row.total.max === row.total.min
-        ? "Exact point observation"
-        : "Point observation with uncertainty",
+        ? diagnostic("evidence.exact_point_observation")
+        : diagnostic("evidence.point_observation_with_uncertainty"),
     );
     if (row.nettedDebt)
       unresolved.add(
-        row.date +
-          " has an already-netted debt balance. Supply the pre-offset wealth.",
+        diagnostic(
+          "evidence.has_an_already_netted_debt_balance_supply",
+          row.date,
+        ),
       );
     if (row.principalDebt !== undefined)
       day.assets.push(
-        "Recorded unpaid principal: " +
-          row.principalDebt +
-          " " +
-          (pool.unit === "EUR" ? "EUR" : "g") +
-          ". Deduction: zero.",
+        diagnostic(
+          "evidence.recorded_unpaid_principal_deduction_zero",
+          row.principalDebt,
+          pool.unit === "EUR" ? "EUR" : "g",
+        ),
       );
     let sum = ZERO;
     for (const item of row.assets) {
@@ -205,13 +208,16 @@ export function evidence(
       );
       if (item.treatment === "unresolved")
         unresolved.add(
-          "Unclassified " + item.category + " on " + row.date + ".",
+          diagnostic("evidence.unclassified_on", item.category, row.date),
         );
       if (item.treatment !== "include") continue;
       const value = classify(item, pool, row.date, market);
       if (!value) {
         unresolved.add(
-          "Asset and pool units are incompatible on " + row.date + ".",
+          diagnostic(
+            "evidence.asset_and_pool_units_are_incompatible_on",
+            row.date,
+          ),
         );
         continue;
       }
@@ -222,11 +228,11 @@ export function evidence(
       day.sources.push(...value.provenance);
       if (value.missing)
         missing.add(
-          "Missing historical " +
-            item.category +
-            " valuation on " +
-            row.date +
-            ".",
+          diagnostic(
+            "evidence.missing_historical_valuation_on",
+            item.category,
+            row.date,
+          ),
         );
     }
     if (row.complete || row.assets.length) {
@@ -236,8 +242,8 @@ export function evidence(
       );
       day.method.push(
         row.complete
-          ? "Complete classified asset total"
-          : "Classified asset subtotal",
+          ? diagnostic("evidence.complete_classified_asset_total")
+          : diagnostic("evidence.classified_asset_subtotal"),
       );
     }
   }
@@ -261,7 +267,9 @@ export function evidence(
           ? { lo: value.hi === null ? null : -value.hi, hi: -value.lo }
           : value;
     links.set(index, addChanges(links.get(index) ?? ZERO, change));
-    days[index].method.push("Complete net movement from previous day");
+    days[index].method.push(
+      diagnostic("evidence.complete_net_movement_from_previous_day"),
+    );
   }
   for (let i = 1; i < count; i++) {
     const change = links.get(i);
@@ -289,7 +297,11 @@ export function evidence(
     const date = civil(start + i);
     if (day.wealth.hi !== null && day.wealth.hi < day.wealth.lo)
       errors.add(
-        "Conflicting wealth evidence for " + pool.name + " on " + date + ".",
+        diagnostic(
+          "evidence.conflicting_wealth_evidence_for_on",
+          pool.name,
+          date,
+        ),
       );
     if (day.wealth.hi === null) unknownWealth++;
     if (day.threshold.missing && day.wealth.hi !== 0n && !day.required) {
@@ -302,11 +314,11 @@ export function evidence(
   });
   if (missingNisab)
     missing.add(
-      "Missing historical Nisab evidence on " +
-        missingNisab +
-        " potentially relevant days (including " +
-        missingDates.join(", ") +
-        ").",
+      diagnostic(
+        "evidence.missing_historical_nisab_evidence_on_potentially_relevant",
+        missingNisab,
+        missingDates.join(", "),
+      ),
     );
   return {
     days,

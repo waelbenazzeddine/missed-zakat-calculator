@@ -1,0 +1,70 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": ["design-playground/index.html"],
+        "createdAt": "2026-12-06T16:39:24.770Z",
+        "reason": "User confirmed: Ivory #F6F1E8 is an approved Taharri palette color and is used as the playground canvas."
+      },
+      {
+        "rule": "marquee",
+        "value": "*",
+        "files": ["design-playground/index.html"],
+        "createdAt": "2026-12-06T16:39:25.090Z",
+        "reason": "Agent verified in Playwright: sweep and drift animate gradient backgrounds only. Content stays fixed, and the loops support pause, offscreen suspension, and reduced motion."
+      },
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "files": ["src/taharri.css"],
+        "createdAt": "2026-12-06T19:53:36.459Z",
+        "reason": "User confirmed: Inter is the specified interface font for English and French; the Taharri wordmark uses the separate approved Incised artwork."
+      },
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": ["dist/index.html"],
+        "createdAt": "2026-12-06T19:53:36.568Z",
+        "reason": "User confirmed: ivory #F6F1E8 is the approved Taharri workspace ground, with distinct neutral fields and panels."
+      },
+      {
+        "rule": "marquee",
+        "value": "*",
+        "files": ["dist/index.html"],
+        "createdAt": "2026-12-06T19:53:36.796Z",
+        "reason": "User confirmed the Primary header gradient. Playwright verifies that the 22-second sweep moves only an isolated background and has pause and reduced-motion behavior."
+      },
+      {
+        "rule": "design-system-font",
+        "value": "archivo",
+        "files": ["design-playground/index.html"],
+        "createdAt": "2026-12-06T20:05:57.624Z",
+        "reason": "Agent verified: Archivo is a bundled face documented in the preserved design playground README. The production type specification applies to the calculator."
+      },
+      {
+        "rule": "design-system-font",
+        "value": "archivo",
+        "files": [
+          "design-playground/playground.css",
+          "design-playground/preview.css"
+        ],
+        "createdAt": "2026-12-06T20:05:57.732Z",
+        "reason": "Agent verified: Archivo is a bundled face documented in the preserved design playground README. The production type specification applies to the calculator."
+      },
+      {
+        "rule": "design-system-font",
+        "value": "noto sans arabic",
+        "files": [
+          "design-playground/playground.css",
+          "design-playground/preview.css"
+        ],
+        "createdAt": "2026-12-06T20:05:57.826Z",
+        "reason": "Agent verified: Noto Sans Arabic is the bundled Arabic interface face in the preserved design playground and is documented in its README."
+      }
+    ]
+  }
+}

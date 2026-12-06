@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Taharri · Design playground</title>
+    <link rel="stylesheet" href="./playground.css" />
+    <link rel="stylesheet" href="./preview.css" />
+    <script type="module" src="./playground.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#lettering">Skip to lettering</a>
+    <header class="mast shell">
+      <a class="mast-title" href="#lettering"
+        ><strong>Taharri</strong> <span>Design playground</span></a
+      >
+      <nav aria-label="Playground sections">
+        <a href="#lettering">Lettering</a>
+        <a href="#palette">Palette &amp; motion</a>
+        <a href="#interfaces">Interfaces</a>
+      </nav>
+    </header>
+
+    <main class="shell">
+      <section id="lettering" aria-labelledby="lettering-heading">
+        <div class="section-heading lettering-heading">
+          <h1 id="lettering-heading">Lettering</h1>
+          <div class="ground-control">
+            <label for="ground">Specimen ground</label>
+            <select id="ground">
+              <option value="ivory">Ivory</option>
+              <option value="ink">Ink</option>
+              <option value="midnight">Midnight blue</option>
+              <option value="slate">Slate blue</option>
+              <option value="brown">Warm brown</option>
+              <option value="stone">Stone</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="specimens" id="specimens" data-ground="ivory">
+          <section class="specimen-sheet" aria-labelledby="latin-heading">
+            <div class="sheet-heading">
+              <h2 id="latin-heading">Latin wordmarks</h2>
+              <p lang="en">taharri</p>
+            </div>
+            <div
+              class="specimen-grid"
+              id="wordmarks"
+              role="group"
+              aria-labelledby="latin-heading"
+            ></div>
+          </section>
+          <section class="specimen-sheet" aria-labelledby="arabic-heading">
+            <div class="sheet-heading">
+              <h2 id="arabic-heading">Arabic monograms</h2>
+              <p lang="ar" dir="rtl">تحرّي</p>
+            </div>
+            <div
+              class="specimen-grid"
+              id="monograms"
+              role="group"
+              aria-labelledby="arabic-heading"
+            ></div>
+          </section>
+        </div>
+        <div class="specimen-actions">
+          <p id="specimen-selection" aria-live="polite">
+            No lettering selected for preview.
+          </p>
+          <button type="button" class="quiet-button" id="clear-marks" disabled>
+            Clear selection
+          </button>
+          <a href="#interfaces">View in interface</a>
+        </div>
+      </section>
+
+      <section
+        id="palette"
+        class="study-section"
+        aria-labelledby="palette-heading"
+      >
+        <div class="section-heading">
+          <h2 id="palette-heading">Palette &amp; motion</h2>
+          <button class="quiet-button" id="toggle-motion" type="button">
+            Pause motion
+          </button>
+        </div>
+        <dl class="swatches" id="swatches"></dl>
+        <div class="motion-grid">
+          <figure>
+            <div class="gradient gradient-primary" data-motion></div>
+            <figcaption>
+              <span>Primary · diagonal sweep</span><span>22 s loop</span>
+            </figcaption>
+          </figure>
+          <figure>
+            <div class="gradient gradient-dark" data-motion></div>
+            <figcaption>
+              <span>Dark · lateral drift</span><span>28 s loop</span>
+            </figcaption>
+          </figure>
+          <figure>
+            <div class="gradient gradient-light"></div>
+            <figcaption><span>Light</span><span>Static</span></figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section
+        id="interfaces"
+        class="study-section"
+        aria-labelledby="interfaces-heading"
+      >
+        <div class="section-heading">
+          <h2 id="interfaces-heading">Interfaces</h2>
+          <p class="sample-note">
+            Sample data from the calculator’s test suite
+          </p>
+        </div>
+        <div class="controls">
+          <div class="preview-control">
+            <label for="layout">Composition</label>
+            <select id="layout">
+              <option value="worksheet">Worksheet</option>
+              <option value="rail">Side rail</option>
+              <option value="split">Split view</option>
+            </select>
+          </div>
+          <div class="preview-control">
+            <label for="screen">Screen</label>
+            <select id="screen">
+              <option value="period">Period</option>
+              <option value="savings">Savings</option>
+              <option value="payments">Payments and Nisab</option>
+              <option value="estimate">Estimate</option>
+            </select>
+          </div>
+          <div class="preview-control">
+            <label for="locale">Preview language</label>
+            <select id="locale">
+              <option value="en" lang="en">English</option>
+              <option value="ar" lang="ar">العربية</option>
+            </select>
+          </div>
+          <div class="preview-control">
+            <label for="device">Viewport</label>
+            <select id="device">
+              <option value="desktop">Desktop</option>
+              <option value="mobile">Mobile</option>
+              <option value="both">Desktop + mobile</option>
+            </select>
+          </div>
+          <div class="preview-control">
+            <label for="wordmark">Wordmark</label>
+            <select id="wordmark">
+              <option value="">None</option>
+            </select>
+          </div>
+          <div class="preview-control">
+            <label for="monogram">Monogram</label>
+            <select id="monogram">
+              <option value="">None</option>
+            </select>
+          </div>
+          <div class="preview-control">
+            <label for="header-treatment">Header treatment</label>
+            <select id="header-treatment">
+              <option value="solid">Solid</option>
+              <option value="primary">Primary gradient</option>
+              <option value="dark">Dark gradient</option>
+              <option value="light">Light gradient</option>
+            </select>
+          </div>
+        </div>
+        <div class="preview-deck" id="preview-deck" data-device="desktop">
+          <section
+            class="preview-frame desktop-frame"
+            aria-label="Desktop preview"
+            data-preview
+          ></section>
+          <section
+            class="preview-frame mobile-frame"
+            aria-label="Mobile preview"
+            data-preview
+            hidden
+          ></section>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

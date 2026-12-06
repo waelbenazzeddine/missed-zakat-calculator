@@ -1,3 +1,4 @@
+import { isolate, localDateLabel, money, pluralText, t, tr } from "./i18n";
 import {
   dateHelp,
   dateText,
@@ -24,29 +25,45 @@ import {
 } from "./schema";
 
 type SaveAction = (model: Save, message: string, next?: number) => void;
-const methodOptions = methods.map((key) => [key, methodNames[key]] as const);
-const labels: Record<Assistance["events"][number]["kind"], string> = {
-  "monthly-savings": "Typical monthly net savings",
-  "monthly-income": "Monthly income or allowance, with percentage saved",
-  gift: "Gift received · eligible amount available to this pool",
-  inheritance: "Inheritance · independent wealth, recorded for review",
-  sale: "Sale or proceeds increasing eligible wealth",
-  expense: "Major expense or extra living cost",
-  "valuation-rise": "Increase in value of existing eligible investments",
-  "valuation-fall": "Decrease in value of existing eligible investments",
-  transfer: "Internal transfer · zero net change",
-  "eligible-purchase":
-    "Purchase with existing cash inside the eligible pool · zero net change",
-  independent: "Separate acquisition · recorded for review",
-};
+const methodOptions = () =>
+  methods.map((key) => [key, methodNames()[key]] as const);
+const labels = (): Record<Assistance["events"][number]["kind"], string> => ({
+  "monthly-savings": t("assistant-ui.typical_monthly_net_savings"),
+  "monthly-income": t(
+    "assistant-ui.monthly_income_or_allowance_with_percentage_saved",
+  ),
+  gift: t("assistant-ui.gift_received_eligible_amount_available_to_this"),
+  inheritance: t(
+    "assistant-ui.inheritance_independent_wealth_recorded_for_review",
+  ),
+  sale: t("assistant-ui.sale_or_proceeds_increasing_eligible_wealth"),
+  expense: t("assistant-ui.major_expense_or_extra_living_cost"),
+  "valuation-rise": t(
+    "assistant-ui.increase_in_value_of_existing_eligible_investments",
+  ),
+  "valuation-fall": t(
+    "assistant-ui.decrease_in_value_of_existing_eligible_investments",
+  ),
+  transfer: t("assistant-ui.internal_transfer_zero_net_change"),
+  "eligible-purchase": t(
+    "assistant-ui.purchase_with_existing_cash_inside_the_eligible",
+  ),
+  independent: t("assistant-ui.separate_acquisition_recorded_for_review"),
+});
 const why = (value: string) => el("p", { class: "muted" }, value);
 const date = (key: string, initial = "") => valueInput(key, initial, "date");
-function amounts(low = "", upper = "") {
+function amounts(currency: string, low = "", upper = "") {
   return el(
     "div",
     { class: "fields two" },
-    field("Amount or lower amount (EUR)", valueInput("low", low)),
-    field("Upper amount (optional)", valueInput("high", upper)),
+    field(
+      t("assistant-ui.amount_or_lower_amount_eur").replace(
+        "EUR",
+        isolate(currency),
+      ),
+      valueInput("low", low),
+    ),
+    field(t("assistant-ui.upper_amount_optional"), valueInput("high", upper)),
   );
 }
 function range(data: FormData, defaultLow = "") {
@@ -56,6 +73,16 @@ function range(data: FormData, defaultLow = "") {
 
 export function reconstructionPanel(model: Save, save: SaveAction) {
   const plan = model.annual!;
+  const currency = plan.currency ?? "EUR";
+  const showRange = (min: string, max: string | null) =>
+    money(min, currency) +
+    (max === null || max === min
+      ? ""
+      : tr(
+          " to " + max,
+          " à " + money(max, currency),
+          " إلى " + money(max, currency),
+        ));
   const help = plan.assistance ?? defaultAssistance;
   const store = (patch: Partial<Assistance>, message: string) =>
     save(
@@ -69,43 +96,39 @@ export function reconstructionPanel(model: Save, save: SaveAction) {
       model.policy.offsets[0],
     );
   const policy = annualForm(
-    "Reconstruction settings",
+    t("assistant-ui.reconstruction_settings"),
     [
       field(
-        "Reconstruction method",
-        select("method", help.method, methodOptions),
+        t("assistant-ui.reconstruction_method"),
+        select("method", help.method, methodOptions()),
       ),
       toggle(
         "use",
-        "Use unreviewed proposals in estimated scenarios",
+        t("assistant-ui.use_unreviewed_proposals_in_estimated_scenarios"),
         help.useProposals,
       ),
-      why(
-        "Choose a method to see proposed balances. You can use them individually or include them together.",
-      ),
+      why(t("assistant-ui.choose_method_to_see_proposed_balances_you")),
     ],
-    "Update reconstruction",
+    t("assistant-ui.update_reconstruction"),
     (data) =>
       store(
         {
           method: value(data, "method") as Assistance["method"],
           useProposals: data.has("use"),
         },
-        "Reconstruction updated.",
+        t("assistant-ui.reconstruction_updated"),
       ),
   );
   const memoryMode = select("certainty", "estimate", [
-    ["estimate", "Remembered amount"],
-    ["exact", "Exact amount"],
-    ["range", "Range"],
+    ["estimate", t("assistant-ui.remembered_amount")],
+    ["exact", t("assistant-ui.exact_amount")],
+    ["range", t("annual-ui.range")],
   ]);
   const history = el(
     "details",
     { class: "record-section", ...(help.memories.length ? { open: "" } : {}) },
-    el("summary", {}, "Balances you remember"),
-    why(
-      "Add a balance even when you only remember its month or year. Exact assessment-date balances take priority.",
-    ),
+    el("summary", {}, t("assistant-ui.balances_you_remember")),
+    why(t("assistant-ui.add_balance_even_when_you_only_remember")),
     ...help.memories.map((entry) =>
       el(
         "p",
@@ -115,31 +138,34 @@ export function reconstructionPanel(model: Save, save: SaveAction) {
           entry.value.min +
           (entry.value.min !== entry.value.max ? " to " + entry.value.max : ""),
         button(
-          "Remove balance",
+          t("assistant-ui.remove_balance"),
           () =>
             store(
               { memories: help.memories.filter((row) => row.id !== entry.id) },
-              "Remembered balance removed.",
+              t("assistant-ui.remembered_balance_removed"),
             ),
           "text-button",
         ),
       ),
     ),
     annualForm(
-      "Remembered balance",
+      t("assistant-ui.remembered_balance"),
       [
         el(
           "div",
           { class: "fields two" },
-          field("When you held this balance", dateText("when", "", true)),
-          field("Preferred date (optional)", date("preferred")),
-          field("Balance evidence", memoryMode),
+          field(
+            t("assistant-ui.when_you_held_this_balance"),
+            dateText("when", "", true),
+          ),
+          field(t("assistant-ui.preferred_date_optional"), date("preferred")),
+          field(t("assistant-ui.balance_evidence"), memoryMode),
         ),
-        amounts(),
-        why(dateHelp),
-        field("Balance note (optional)", valueInput("note", "")),
+        amounts(currency),
+        why(dateHelp()),
+        field(t("assistant-ui.balance_note_optional"), valueInput("note", "")),
       ],
-      "Add remembered balance",
+      t("assistant-ui.add_remembered_balance"),
       (data) => {
         const when = parse(data);
         const entry = {
@@ -151,7 +177,7 @@ export function reconstructionPanel(model: Save, save: SaveAction) {
         };
         store(
           { memories: [...help.memories, entry] },
-          "Remembered balance added.",
+          t("assistant-ui.remembered_balance_added"),
         );
       },
     ),
@@ -159,11 +185,14 @@ export function reconstructionPanel(model: Save, save: SaveAction) {
   const kind = select(
     "kind",
     "monthly-savings",
-    flowKinds.map((key) => [key, labels[key]]),
+    flowKinds.map((key) => [key, labels()[key]]),
   );
-  const monthlyEnd = field("Last date of the monthly period", date("through"));
+  const monthlyEnd = field(
+    t("assistant-ui.last_date_of_the_monthly_period"),
+    date("through"),
+  );
   const rate = field(
-    "Percentage of gross income saved",
+    t("assistant-ui.percentage_of_gross_income_saved"),
     valueInput("rate", "", "number"),
   );
   function eventFields() {
@@ -175,49 +204,54 @@ export function reconstructionPanel(model: Save, save: SaveAction) {
   const events = el(
     "details",
     { class: "record-section", ...(help.events.length ? { open: "" } : {}) },
-    el("summary", {}, "Income, savings and significant events"),
-    why(
-      "Add one monthly savings or income record for each period. Enter major expenses separately only if your usual savings excluded them. If a gift had its own Hawl, use the separate acquisition category.",
-    ),
+    el("summary", {}, t("assistant-ui.income_savings_and_significant_events")),
+    why(t("assistant-ui.add_one_monthly_savings_or_income_record")),
     ...help.events.map((entry) =>
       el(
         "p",
         {},
-        labels[entry.kind] +
+        labels()[entry.kind] +
           " · " +
           dateWindowText(entry.when) +
-          (entry.through ? " through " + entry.through : "") +
-          " · EUR " +
-          entry.value.min +
-          (entry.value.max !== entry.value.min ? " to " + entry.value.max : ""),
+          (entry.through
+            ? tr(" through ", " au ", " إلى ") + isolate(entry.through)
+            : "") +
+          " · " +
+          showRange(entry.value.min, entry.value.max),
         button(
-          "Remove event",
+          t("assistant-ui.remove_event"),
           () =>
             store(
               { events: help.events.filter((row) => row.id !== entry.id) },
-              "Event removed.",
+              t("assistant-ui.event_removed"),
             ),
           "text-button",
         ),
       ),
     ),
     annualForm(
-      "Financial event",
+      t("assistant-ui.financial_event"),
       [
         el(
           "div",
           { class: "fields two" },
-          field("Event type", kind),
-          field("Event date or start", dateText("when", "", true)),
-          field("Preferred event date (optional)", date("preferred")),
+          field(t("assistant-ui.event_type"), kind),
+          field(
+            t("assistant-ui.event_date_or_start"),
+            dateText("when", "", true),
+          ),
+          field(
+            t("assistant-ui.preferred_event_date_optional"),
+            date("preferred"),
+          ),
           monthlyEnd,
           rate,
         ),
-        amounts(),
-        why(dateHelp),
-        field("Event note (optional)", valueInput("note", "")),
+        amounts(currency),
+        why(dateHelp()),
+        field(t("assistant-ui.event_note_optional"), valueInput("note", "")),
       ],
-      "Add financial event",
+      t("assistant-ui.add_financial_event"),
       (data) => {
         const category = kind.value as Assistance["events"][number]["kind"];
         const neutral = [
@@ -227,7 +261,9 @@ export function reconstructionPanel(model: Save, save: SaveAction) {
           "inheritance",
         ].includes(category);
         if (category === "monthly-income" && !value(data, "rate"))
-          throw new Error("Enter the percentage you typically saved.");
+          throw new Error(
+            t("assistant-ui.enter_the_percentage_you_typically_saved"),
+          );
         store(
           {
             events: [
@@ -248,7 +284,7 @@ export function reconstructionPanel(model: Save, save: SaveAction) {
               },
             ],
           },
-          "Financial event added.",
+          t("assistant-ui.financial_event_added"),
         );
       },
     ),
@@ -259,10 +295,8 @@ export function reconstructionPanel(model: Save, save: SaveAction) {
       class: "record-section",
       ...(help.limits.length || help.coverage ? { open: "" } : {}),
     },
-    el("summary", {}, "Period ranges and cash-flow coverage"),
-    why(
-      "Use a range only if it applies throughout those dates. Set cash-flow coverage if your reported movements account for the full change over that period.",
-    ),
+    el("summary", {}, t("assistant-ui.period_ranges_and_cash_flow_coverage")),
+    why(t("assistant-ui.use_range_only_if_it_applies_throughout")),
     ...help.limits.map((entry) =>
       el(
         "p",
@@ -270,40 +304,44 @@ export function reconstructionPanel(model: Save, save: SaveAction) {
         entry.from +
           " to " +
           entry.to +
-          " · EUR " +
-          entry.value.min +
-          " to " +
-          entry.value.max,
+          " · " +
+          showRange(entry.value.min, entry.value.max),
         button(
-          "Remove range",
+          t("assistant-ui.remove_range"),
           () =>
             store(
               { limits: help.limits.filter((row) => row.id !== entry.id) },
-              "Period range removed.",
+              t("assistant-ui.period_range_removed"),
             ),
           "text-button",
         ),
       ),
     ),
     annualForm(
-      "Period wealth range",
+      t("assistant-ui.period_wealth_range"),
       [
         el(
           "div",
           { class: "fields two" },
-          field("Range starts", date("from")),
-          field("Range ends", date("through")),
+          field(t("assistant-ui.range_starts"), date("from")),
+          field(t("assistant-ui.range_ends"), date("through")),
         ),
         field(
-          "Lowest wealth throughout (EUR)",
+          t("assistant-ui.lowest_wealth_throughout_eur").replace(
+            "EUR",
+            isolate(currency),
+          ),
           valueInput("low", "", "text", true),
         ),
         field(
-          "Highest wealth throughout (EUR)",
+          t("assistant-ui.highest_wealth_throughout_eur").replace(
+            "EUR",
+            isolate(currency),
+          ),
           valueInput("high", "", "text", true),
         ),
       ],
-      "Add period range",
+      t("assistant-ui.add_period_range"),
       (data) =>
         store(
           {
@@ -318,35 +356,41 @@ export function reconstructionPanel(model: Save, save: SaveAction) {
               },
             ],
           },
-          "Period range added.",
+          t("assistant-ui.period_range_added"),
         ),
     ),
     annualForm(
-      "Cash-flow coverage",
+      t("assistant-ui.cash_flow_coverage"),
       [
         el(
           "div",
           { class: "fields two" },
-          field("Coverage starts", date("from", help.coverage?.from)),
-          field("Coverage ends", date("through", help.coverage?.to)),
+          field(
+            t("assistant-ui.coverage_starts"),
+            date("from", help.coverage?.from),
+          ),
+          field(
+            t("assistant-ui.coverage_ends"),
+            date("through", help.coverage?.to),
+          ),
         ),
         toggle(
           "attest",
-          "These records account for all net changes during this period",
+          t("assistant-ui.these_records_account_for_all_net_changes"),
           !!help.coverage,
         ),
       ],
-      "Save coverage",
+      t("assistant-ui.save_coverage"),
       (data) => {
         const from = value(data, "from");
         const to = value(data, "through");
         if ((from || to) && !data.has("attest"))
           throw new Error(
-            "Confirm complete flow coverage or clear both dates.",
+            t("assistant-ui.confirm_complete_flow_coverage_or_clear_both"),
           );
         store(
           { coverage: data.has("attest") ? { from, to } : undefined },
-          "Cash-flow coverage updated.",
+          t("assistant-ui.cash_flow_coverage_updated"),
         );
       },
     ),
@@ -355,7 +399,7 @@ export function reconstructionPanel(model: Save, save: SaveAction) {
   const proposals = el(
     "section",
     { class: "record-section" },
-    el("h4", {}, "Annual reconstruction proposals"),
+    el("h4", {}, t("assistant-ui.annual_reconstruction_proposals")),
   );
   const recorded = new Map(help.reviews.map((row) => [row.date, row]));
   const review = (
@@ -370,7 +414,7 @@ export function reconstructionPanel(model: Save, save: SaveAction) {
           ...(decision ? [{ date: day, decision, value: next }] : []),
         ],
       },
-      "Proposal review saved.",
+      t("assistant-ui.proposal_review_saved"),
     );
   for (const issue of projection.issues)
     proposals.append(el("p", { class: "error" }, issue));
@@ -381,7 +425,7 @@ export function reconstructionPanel(model: Save, save: SaveAction) {
   if (!candidates.length)
     proposals.append(
       why(
-        "Add surrounding balances, a period range or documented movements to generate proposals.",
+        t("assistant-ui.add_surrounding_balances_period_range_or_documented"),
       ),
     );
   for (const row of candidates) {
@@ -396,34 +440,46 @@ export function reconstructionPanel(model: Save, save: SaveAction) {
       el(
         "h4",
         {},
-        row.date +
-          (estimated
-            ? " · EUR " + low + (low !== high ? " to " + high : "")
-            : ""),
+        localDateLabel(row.date) +
+          (estimated ? " · " + showRange(low, high) : ""),
       ),
       why(
         row.issue ??
-          row.source + (saved ? " · " + saved.decision : " · proposed"),
+          row.source +
+            " · " +
+            (saved
+              ? {
+                  accepted: tr("accepted", "retenu", "معتمد"),
+                  edited: tr("edited", "modifié", "معدّل"),
+                  rejected: tr("rejected", "écarté", "مستبعد"),
+                }[saved.decision]
+              : tr("proposed", "proposé", "مقترح")),
       ),
       el(
         "div",
         { class: "actions" },
         estimated && !row.issue
-          ? button("Accept estimate", () => review(row.date, "accepted"))
+          ? button(t("assistant-ui.accept_estimate"), () =>
+              review(row.date, "accepted"),
+            )
           : null,
         saved?.decision !== "rejected"
-          ? button("Leave unknown", () => review(row.date, "rejected"))
-          : button("Review proposal again", () => review(row.date)),
+          ? button(t("assistant-ui.leave_unknown"), () =>
+              review(row.date, "rejected"),
+            )
+          : button(t("assistant-ui.review_proposal_again"), () =>
+              review(row.date),
+            ),
       ),
     );
     const change = el(
       "details",
       {},
-      el("summary", {}, "Edit estimate or enter a range"),
+      el("summary", {}, t("assistant-ui.edit_estimate_or_enter_range")),
       annualForm(
-        "Edit proposal for " + row.date,
-        [amounts(low, high)],
-        "Save proposal amount",
+        t("assistant-ui.edit_proposal_for", row.date),
+        [amounts(currency, low, high)],
+        t("assistant-ui.save_proposal_amount"),
         (data) => review(row.date, "edited", range(data)),
       ),
     );
@@ -436,7 +492,7 @@ export function reconstructionPanel(model: Save, save: SaveAction) {
       class: "record-section reconstruction-panel",
       ...(plan.assistance ? { open: "" } : {}),
     },
-    el("summary", {}, "Reconstruct missing balances"),
+    el("summary", {}, t("assistant-ui.reconstruct_missing_balances")),
     policy,
     history,
     events,
@@ -445,56 +501,87 @@ export function reconstructionPanel(model: Save, save: SaveAction) {
   );
 }
 
-const eur = (amount: bigint) =>
-  "EUR " +
-  displayAmount(
-    (amount < 0n ? -amount : amount) + COST_SCALE / 200n,
-    COST_SCALE,
-    2,
+const formatAmount = (currency: string, amount: bigint) =>
+  money(
+    displayAmount(
+      (amount < 0n ? -amount : amount) + COST_SCALE / 200n,
+      COST_SCALE,
+      2,
+    ),
+    currency,
   );
-const status = (scenario: AnnualScenario) =>
+const status = (scenario: AnnualScenario, currency: string) =>
   scenario.report.total === undefined
-    ? "Unresolved"
-    : eur(scenario.report.total) +
-      (scenario.report.status === "partial" ? " · partial subtotal" : "");
+    ? t("assistant-ui.unresolved")
+    : formatAmount(currency, scenario.report.total) +
+      (scenario.report.status === "partial"
+        ? t("assistant-ui.partial_subtotal")
+        : "");
 
 export function comparisonPanel(
   model: Save,
   comparison: Comparison,
   save: SaveAction,
 ) {
+  const currency = model.annual?.currency ?? "EUR";
+  const eur = (amount: bigint) => formatAmount(currency, amount);
   const { central, confirmed, lower, higher, custom, impacts, schedules } =
     comparison;
   const section = el(
     "section",
     {
       class: "record-section annual-scenarios",
-      "aria-label": "Scenario comparison",
+      "aria-label": t("assistant-ui.scenario_comparison"),
     },
-    el("h3", {}, "Compare estimates"),
-    why(
-      "These scenarios use the same calculation policy. The checks cover the reported records and evaluated dates. The intervening history remains an assumption.",
-    ),
+    el("h3", {}, t("assistant-ui.compare_estimates")),
+    why(t("assistant-ui.these_scenarios_use_the_same_calculation_policy")),
     schedules
       ? why(
-          schedules.evaluated +
-            " start dates evaluated · " +
-            schedules.complete +
-            " complete estimates · " +
-            schedules.minCount +
-            " to " +
-            schedules.maxCount +
-            " scheduled assessments" +
-            (schedules.exhaustive ? "" : " · sampled date range"),
+          t(
+            "assistant-ui.start_dates_evaluated_complete_estimates_to_scheduled",
+            schedules.evaluated,
+            schedules.complete,
+            schedules.minCount,
+            schedules.maxCount,
+            schedules.exhaustive
+              ? ""
+              : tr(
+                  " · sampled date range",
+                  " · dates échantillonnées",
+                  " · عيّنة من التواريخ",
+                ),
+          ),
+        )
+      : null,
+    schedules?.needsReview
+      ? why(
+          pluralText(schedules.needsReview, {
+            en: {
+              one: "{0} schedule requires review because it omits recorded obligations or confirmed links.",
+              other:
+                "{0} schedules require review because they omit recorded obligations or confirmed links.",
+            },
+            fr: {
+              one: "{0} calendrier doit être vérifié, car il omet des échéances saisies ou des affectations confirmées.",
+              other:
+                "{0} calendriers doivent être vérifiés, car ils omettent des échéances saisies ou des affectations confirmées.",
+            },
+            ar: {
+              one: "جدول واحد يحتاج إلى مراجعة لأنه لا يشمل استحقاقات مسجّلة أو روابط مدفوعات مؤكّدة.",
+              two: "جدولان يحتاجان إلى مراجعة لعدم شمولهما استحقاقات مسجّلة أو روابط مدفوعات مؤكّدة.",
+              other:
+                "{0} من الجداول تحتاج إلى مراجعة لعدم شمولها استحقاقات مسجّلة أو روابط مدفوعات مؤكّدة.",
+            },
+          }),
         )
       : null,
   );
   const groups = [
-    ["Confirmed information", confirmed],
-    ["Central reconstruction", central],
-    ["Lower estimated scenario", lower],
-    ["Higher estimated scenario", higher],
-    ["Custom scenario", custom],
+    [t("assistant-ui.confirmed_information"), confirmed],
+    [t("assistant-ui.central_reconstruction"), central],
+    [t("assistant-ui.lower_estimated_scenario"), lower],
+    [t("assistant-ui.higher_estimated_scenario"), higher],
+    [t("assistant-ui.custom_scenario"), custom],
   ] as const;
   const table = el(
     "table",
@@ -505,8 +592,8 @@ export function comparisonPanel(
       el(
         "tr",
         {},
-        el("th", { scope: "col" }, "Scenario"),
-        el("th", { scope: "col" }, "Outstanding"),
+        el("th", { scope: "col" }, t("assistant-ui.scenario")),
+        el("th", { scope: "col" }, t("assistant-ui.outstanding")),
       ),
     ),
   );
@@ -522,15 +609,13 @@ export function comparisonPanel(
         {},
         ...[
           ...scenario.assumptions,
-          ...scenario.possibleCredits.map(
-            (entry) =>
-              "Possible credit " +
-              eur(entry.amount) +
-              " for " +
-              entry.date +
-              " · assumes payment on " +
-              entry.paidOn +
-              " and valid allocation.",
+          ...scenario.possibleCredits.map((entry) =>
+            t(
+              "assistant-ui.possible_credit_for_assumes_payment_on_and",
+              eur(entry.amount),
+              entry.date,
+              entry.paidOn,
+            ),
           ),
           ...(scenario.report === central.report ? [] : scenario.report.issues),
         ].map((text) => el("li", {}, text)),
@@ -539,10 +624,11 @@ export function comparisonPanel(
     if (scenario !== central && scenario !== confirmed) {
       detail.append(
         why(
-          scenario.label +
-            " · " +
-            scenario.report.rows.length +
-            " scheduled dates",
+          t(
+            "assistant-ui.scheduled_dates",
+            scenario.label,
+            scenario.report.rows.length,
+          ),
         ),
       );
       const changes = differences(central, scenario);
@@ -573,7 +659,7 @@ export function comparisonPanel(
         "tr",
         {},
         el("th", { scope: "row" }, detail),
-        el("td", {}, status(scenario)),
+        el("td", {}, status(scenario, currency)),
       ),
     );
   }
@@ -581,18 +667,17 @@ export function comparisonPanel(
   section.append(table);
   if (higher && lower?.report.total !== higher.report.total)
     section.append(
-      why(
-        "Optional precaution · the higher scenario is one amount to consider. The actual obligation depends on your historical circumstances.",
-      ),
+      why(t("assistant-ui.optional_precaution_the_higher_scenario_is_one")),
     );
   if (impacts.length) {
     const ranking = el(
       "section",
-      { class: "record-section", "aria-label": "Sensitivity analysis" },
-      el("h3", {}, "Which details are worth checking?"),
-      why(
-        "Each row compares evaluated changes from the central reconstruction. Effects can interact and should not be added.",
-      ),
+      {
+        class: "record-section",
+        "aria-label": t("assistant-ui.sensitivity_analysis"),
+      },
+      el("h3", {}, t("assistant-ui.which_details_are_worth_checking")),
+      why(t("assistant-ui.each_row_compares_evaluated_changes_from_the")),
     );
     ranking.append(
       el(
@@ -608,17 +693,29 @@ export function comparisonPanel(
               entry.label +
                 " · " +
                 (entry.impact === undefined
-                  ? "Impact unresolved"
-                  : eur(entry.impact) + " difference"),
+                  ? t("assistant-ui.impact_unresolved")
+                  : tr(
+                      eur(entry.impact) + " difference",
+                      "écart de " + eur(entry.impact),
+                      "فرق " + eur(entry.impact),
+                    )),
             ),
             el("span", {}, entry.question),
             entry.evaluated
               ? el(
                   "small",
                   {},
-                  entry.evaluated +
-                    " alternatives evaluated" +
-                    (entry.exhaustive ? " across all dates" : ""),
+                  t(
+                    "assistant-ui.alternatives_evaluated",
+                    entry.evaluated,
+                    entry.exhaustive
+                      ? tr(
+                          " across all dates",
+                          " sur toutes les dates",
+                          " على جميع التواريخ",
+                        )
+                      : "",
+                  ),
                 )
               : null,
           ),
@@ -630,75 +727,75 @@ export function comparisonPanel(
   const help = model.annual!.assistance ?? defaultAssistance;
   const choices = help.custom ?? centralChoices;
   const dates = [
-    ["early", "Earlier"],
-    ["central", "Working date"],
-    ["late", "Later"],
+    ["early", t("assistant-ui.earlier")],
+    ["central", t("assistant-ui.working_date")],
+    ["late", t("assistant-ui.later")],
   ] as const;
   const amounts = [
-    ["low", "Lower"],
-    ["central", "Working value"],
-    ["high", "Higher"],
+    ["low", t("assistant-ui.lower")],
+    ["central", t("assistant-ui.working_value")],
+    ["high", t("assistant-ui.higher")],
   ] as const;
   section.append(
     el(
       "details",
       { class: "record-section", ...(custom ? { open: "" } : {}) },
-      el("summary", {}, "Choose custom assumptions"),
+      el("summary", {}, t("assistant-ui.choose_custom_assumptions")),
       annualForm(
-        "Custom scenario assumptions",
+        t("assistant-ui.custom_scenario_assumptions"),
         [
           el(
             "div",
             { class: "fields two" },
             field(
-              "First qualifying date",
+              t("assistant-ui.first_qualifying_date"),
               select("start", choices.start, dates),
             ),
             field(
-              "Dates of events and remembered balances",
+              t("assistant-ui.dates_of_events_and_remembered_balances"),
               select("events", choices.events, dates),
             ),
             field(
-              "Drop and recovery dates",
+              t("assistant-ui.drop_and_recovery_dates"),
               select("interruptions", choices.interruptions, dates),
             ),
             field(
-              "Wealth and event amounts",
+              t("assistant-ui.wealth_and_event_amounts"),
               select("wealth", choices.wealth, amounts),
             ),
             field(
-              "Historical Nisab range",
+              t("assistant-ui.historical_nisab_range"),
               select("prices", choices.prices, amounts),
             ),
             field(
-              "Historical valuation basis",
+              t("assistant-ui.historical_valuation_basis"),
               select("valuation", choices.valuation ?? "regular", [
-                ["regular", "Prefer dated references"],
-                ["monthly", "Prefer supplied monthly averages"],
+                ["regular", t("assistant-ui.prefer_dated_references")],
+                ["monthly", t("assistant-ui.prefer_supplied_monthly_averages")],
               ]),
             ),
             field(
-              "Possible payment allocation",
+              t("assistant-ui.possible_payment_allocation"),
               select("payments", choices.payments, [
-                ["recorded", "Confirmed links only"],
-                ["earliest", "Earliest compatible assessment"],
-                ["latest", "Latest compatible assessment"],
+                ["recorded", t("assistant-ui.confirmed_links_only")],
+                ["earliest", t("assistant-ui.earliest_compatible_assessment")],
+                ["latest", t("assistant-ui.latest_compatible_assessment")],
               ]),
             ),
             field(
-              "Payment amounts",
+              t("assistant-ui.payment_amounts"),
               select("paymentAmount", choices.paymentAmount, amounts),
             ),
             field(
-              "Reconstruction method",
+              t("assistant-ui.reconstruction_method"),
               select("method", choices.method ?? "", [
-                ["", "Use selected reconstruction method"],
-                ...methodOptions,
+                ["", t("assistant-ui.use_selected_reconstruction_method")],
+                ...methodOptions(),
               ]),
             ),
           ),
         ],
-        "Compare custom scenario",
+        t("assistant-ui.compare_custom_scenario"),
         (data) => {
           const custom = Object.fromEntries(
             [...data.entries()].filter(([, value]) => value !== ""),
@@ -708,7 +805,7 @@ export function comparisonPanel(
               ...model,
               annual: { ...model.annual!, assistance: { ...help, custom } },
             },
-            "Custom assumptions saved.",
+            t("assistant-ui.custom_assumptions_saved"),
           );
         },
       ),

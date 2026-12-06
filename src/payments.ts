@@ -1,3 +1,4 @@
+import { diagnostic } from "./i18n";
 import { civil, ordinal } from "./calendar";
 import type { Market } from "./market";
 import {
@@ -11,7 +12,7 @@ import {
   ZERO,
   type Band,
 } from "./quantity";
-import type { Payment, Pool, Save } from "./schema";
+import type { Payment, Pool, Save, Unit } from "./schema";
 
 type CreditLedger = {
   linked: Map<number, Band>;
@@ -34,6 +35,7 @@ export function ledger(
   pool: Pool,
   market: Market,
   includeEstimates = false,
+  denomination: Unit = pool.unit,
 ): CreditLedger {
   const result: CreditLedger = {
     linked: new Map(),
@@ -69,13 +71,16 @@ export function ledger(
     if (firstEligible > lastEligible) {
       if (from <= last && due)
         result.issues.push(
-          "No admissible credit date for payment linked to " + civil(due) + ".",
+          diagnostic(
+            "payments.no_admissible_credit_date_for_payment_linked",
+            civil(due),
+          ),
         );
       continue;
     }
     const translated = convert(
       payment,
-      pool,
+      denomination,
       market,
       firstEligible,
       lastEligible,
@@ -95,7 +100,7 @@ export function ledger(
           };
     if (payment.approximate && !includeEstimates)
       result.issues.push(
-        "An approximate payment has no guaranteed credit amount.",
+        diagnostic("payments.an_approximate_payment_has_no_guaranteed_credit"),
       );
     if (due && due >= first && payment.kind !== "unallocated") {
       result.linked.set(due, add(result.linked.get(due) ?? ZERO, amount));
@@ -117,25 +122,29 @@ export function ledger(
 
 function convert(
   payment: Payment,
-  pool: Pool,
+  denomination: Unit,
   market: Market,
   from: number,
   to: number,
 ) {
   const value = band(payment.value);
-  if (pool.unit === payment.unit || value.hi === 0n)
+  if (denomination === payment.unit || value.hi === 0n)
     return { value, sources: [] };
-  if (payment.unit !== "USD" || pool.unit !== "EUR")
+  if (payment.unit !== "USD" || denomination !== "EUR")
     return {
       value: UNKNOWN,
       sources: [],
-      missing: "A cross-unit payment needs explicit settlement review.",
+      missing: diagnostic(
+        "payments.cross_unit_payment_needs_explicit_settlement_review",
+      ),
     };
   if (!Number.isFinite(from) || to - from > 366) {
     return {
       value: UNKNOWN,
       sources: [],
-      missing: "A USD payment needs a narrower historical date range.",
+      missing: diagnostic(
+        "payments.usd_payment_needs_narrower_historical_date_range",
+      ),
     };
   }
   let envelope: Band | undefined;
@@ -151,7 +160,7 @@ function convert(
     value: envelope ?? UNKNOWN,
     sources: [...sources].sort(),
     missing: missing
-      ? "USD payment has missing dated exchange-rate evidence."
+      ? diagnostic("payments.usd_payment_has_missing_dated_exchange_rate")
       : undefined,
   };
 }

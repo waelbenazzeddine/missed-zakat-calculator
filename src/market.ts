@@ -1,3 +1,4 @@
+import { diagnostic, isolate, tr } from "./i18n";
 import { civil, ordinal } from "./calendar";
 import type { Save, PriceKind } from "./schema";
 import {
@@ -60,7 +61,10 @@ export function priceConflict(input: Save) {
       if (other.kind !== row.kind || other.to < row.from || row.to < other.from)
         continue;
       if (row.amount.hi! < other.amount.lo || other.amount.hi! < row.amount.lo)
-        return "Overlapping " + row.kind + " price evidence is contradictory.";
+        return diagnostic(
+          "market.overlapping_price_evidence_is_contradictory",
+          row.kind,
+        );
     }
   }
 }
@@ -81,10 +85,6 @@ export function market(input: Save, data: FxDataset, metals?: MetalDataset) {
       entry.from.slice(0, 7) === entry.to.slice(0, 7),
   );
   const metalRows = new Map(metals?.observations.map((row) => [row[0], row]));
-  const fx = new Map(
-    data.observations.map(([day, value]) => [day, ticks(value)]),
-  );
-  const closures = new Set(data.closures);
   const cache = new Map<string, Quote>();
   const missing = (kind: PriceKind, day: string): Quote => ({
     band: UNKNOWN,
@@ -92,8 +92,8 @@ export function market(input: Save, data: FxDataset, metals?: MetalDataset) {
     continuous: false,
     provenance: [
       kind === "usd"
-        ? "No usable USD/EUR rate for " + day
-        : "No daily " + kind + " price evidence for " + day,
+        ? diagnostic("market.no_usable_usd_eur_rate_for", day)
+        : diagnostic("market.no_daily_price_evidence_for", kind, day),
     ],
   });
 
@@ -119,35 +119,45 @@ export function market(input: Save, data: FxDataset, metals?: MetalDataset) {
             (row) =>
               row.source +
               (row.basis === "dated"
-                ? " · manual quote " + day
-                : " · attested range " + row.from + " to " + row.to) +
-              (row.retrieved ? " · retrieved " + row.retrieved : ""),
+                ? diagnostic("market.manual_quote", day)
+                : diagnostic("market.attested_range_to", row.from, row.to)) +
+              (row.retrieved
+                ? tr(
+                    " · retrieved ",
+                    " · récupération le ",
+                    " · تاريخ الجلب ",
+                  ) + isolate(row.retrieved)
+                : ""),
           )
           .sort(),
         missing: false,
         continuous: periodOnly,
       };
     } else if (kind === "usd" && !periodOnly) {
-      let observed = day;
-      let rate = fx.get(day);
-      if (!rate && input.policy.fx === "closure-reference") {
-        for (let distance = 1; distance <= 4; distance++) {
-          const closed = new Date(observed + "T00:00:00Z").getUTCDay();
-          if (closed !== 0 && closed !== 6 && !closures.has(observed)) break;
-          observed = civil(ordinal(day) - distance);
-          rate = fx.get(observed);
-          if (rate) break;
-        }
-      }
-      result = rate
+      const observed = historicalRate(
+        data,
+        day,
+        input.policy.fx === "closure-reference",
+      );
+      result = observed
         ? {
-            band: point(rate),
+            band: point(observed.rate),
             provenance: [
-              "ECB USD per EUR · " +
-                (observed === day
-                  ? "reference observation "
-                  : "last reference on market closure ") +
-                observed,
+              diagnostic(
+                "market.ecb_usd_per_eur",
+                observed.date === day
+                  ? tr(
+                      "reference observation ",
+                      "cours de référence du ",
+                      "السعر المرجعي في ",
+                    )
+                  : tr(
+                      "last reference on market closure ",
+                      "dernier cours connu lors de la fermeture · ",
+                      "آخر سعر مرجعي عند إغلاق السوق · ",
+                    ),
+                observed.date,
+              ),
             ],
             missing: false,
             continuous: false,
@@ -229,7 +239,9 @@ export function market(input: Save, data: FxDataset, metals?: MetalDataset) {
     const provenance = [
       metals!.source +
         " · " +
-        (monthly ? "monthly average " : "dated reference ") +
+        (monthly
+          ? diagnostic("market.monthly_average")
+          : diagnostic("market.dated_reference")) +
         key,
     ];
     if (metals?.unit === "usd-ounce") {
@@ -267,8 +279,12 @@ export function market(input: Save, data: FxDataset, metals?: MetalDataset) {
         missing: false,
         continuous: false,
         approximate: true,
-        provenance: rows.map(
-          (row) => row.source + " · monthly average " + row.from.slice(0, 7),
+        provenance: rows.map((row) =>
+          diagnostic(
+            "market.monthly_average_2",
+            row.source,
+            row.from.slice(0, 7),
+          ),
         ),
       };
     return metals?.frequency === "monthly" ? metalQuote(kind, day) : direct;
@@ -276,3 +292,33 @@ export function market(input: Save, data: FxDataset, metals?: MetalDataset) {
   return { quote, nisab, dollarsToEur };
 }
 export type Market = ReturnType<typeof market>;
+
+const indexes = new WeakMap<
+  FxDataset,
+  { rates: Map<string, bigint>; closures: Set<string> }
+>();
+
+export function historicalRate(
+  data: FxDataset,
+  day: string,
+  allowClosure: boolean,
+) {
+  let index = indexes.get(data);
+  if (!index) {
+    index = {
+      rates: new Map(
+        data.observations.map(([date, value]) => [date, ticks(value)]),
+      ),
+      closures: new Set(data.closures),
+    };
+    indexes.set(data, index);
+  }
+  let observed = day;
+  for (let distance = 0; distance <= (allowClosure ? 4 : 0); distance++) {
+    const rate = index.rates.get(observed);
+    if (rate !== undefined) return { date: observed, rate };
+    const weekDay = new Date(observed + "T00:00:00Z").getUTCDay();
+    if (weekDay !== 0 && weekDay !== 6 && !index.closures.has(observed)) break;
+    observed = civil(ordinal(observed) - 1);
+  }
+}

@@ -1,3 +1,4 @@
+import { diagnostic } from "./i18n";
 import { civil, fromHijri, isCivil, monthLength, ordinal } from "./calendar";
 
 export type DateWindow = {
@@ -42,7 +43,9 @@ export function parseDateWindow(
     const [, y, m, d] = hijri;
     const [year, month, day] = [Number(y), Number(m), Number(d)];
     if (month < 1 || month > 12 || day < 1 || day > monthLength(year, month))
-      throw new Error("Enter a valid civil Hijri date.");
+      throw new Error(
+        diagnostic("approximate-date.enter_valid_civil_hijri_date"),
+      );
     const actual = civil(fromHijri({ year, month, day }, offset));
     window = {
       kind: "hijri",
@@ -66,17 +69,21 @@ export function parseDateWindow(
     const limits = value.split(/\s+to\s+/i);
     if (limits.length !== 2)
       throw new Error(
-        "Enter YYYY-MM-DD, YYYY-MM, YYYY, AH YYYY-MM-DD, or two Gregorian dates separated by ‘to’.",
+        diagnostic("approximate-date.enter_yyyy_mm_dd_yyyy_mm_yyyy"),
       );
     window = { kind: "range", from: limits[0], to: limits[1] };
   }
   if (!isCivil(window.from) || !isCivil(window.to) || window.from > window.to)
     throw new Error(
-      "Enter ordered dates within the supported Gregorian calendar.",
+      diagnostic(
+        "approximate-date.enter_ordered_dates_within_the_supported_gregorian",
+      ),
     );
   if (preferred) {
     if (!isCivil(preferred) || preferred < window.from || preferred > window.to)
-      throw new Error("The preferred date must be within the reported dates.");
+      throw new Error(
+        diagnostic("approximate-date.the_preferred_date_must_be_within_the"),
+      );
     window.preferred = preferred;
   }
   return window;

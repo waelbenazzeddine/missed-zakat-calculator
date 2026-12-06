@@ -1,3 +1,4 @@
+import { diagnostic, language } from "./i18n";
 import { z } from "zod";
 import { civil, ordinal } from "./calendar";
 import { bundled } from "./dataset";
@@ -80,7 +81,9 @@ export function newSave(
 function decimal(n: number) {
   const value = n.toFixed(8).replace(/\.?0+$/, "");
   if (Number(value) !== n)
-    throw new Error("A legacy amount exceeds supported decimal precision.");
+    throw new Error(
+      diagnostic("storage.legacy_amount_exceeds_supported_decimal_precision"),
+    );
   return value || "0";
 }
 
@@ -93,7 +96,7 @@ function migrate(input: unknown): Save {
   if (old.config.puberty_date_gregorian)
     candidates.push(old.config.puberty_date_gregorian);
   if (!candidates.length && !validSavedDate.success)
-    throw new Error("Legacy save has no usable dates.");
+    throw new Error(diagnostic("storage.legacy_save_has_no_usable_dates"));
   const last =
     [known.at(-1), validSavedDate.data]
       .filter((value): value is string => !!value)
@@ -169,12 +172,12 @@ export function unknownRange(): Range {
 
 export function readSave(text: string): Save {
   if (new TextEncoder().encode(text).length > FILE_LIMIT)
-    throw new Error("Save file exceeds 4 MB.");
+    throw new Error(diagnostic("storage.save_file_exceeds_mb"));
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
-    throw new Error("Save file is not valid JSON.");
+    throw new Error(diagnostic("storage.save_file_is_not_valid_json"));
   }
   if (
     parsed &&
@@ -201,9 +204,13 @@ export function validationMessage(error: unknown): string {
   if (error instanceof z.ZodError)
     return error.issues
       .slice(0, 5)
-      .map((entry) => entry.path.join(".") + " — " + entry.message)
+      .map((entry) =>
+        language() === "en" && entry.path.length
+          ? entry.path.join(".") + " — " + entry.message
+          : entry.message,
+      )
       .join(" ");
   return error instanceof Error
     ? error.message
-    : "The operation could not be completed.";
+    : diagnostic("storage.the_operation_could_not_be_completed");
 }

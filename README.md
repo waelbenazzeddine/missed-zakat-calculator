@@ -1,6 +1,6 @@
-# Missed Zakat Calculator
+# Taharri · تحرّي
 
-An English, offline calculator for missed Zakat al-Maal. Enter actual due dates when known, or use approximate dates, remembered balances and significant financial events to reconstruct a historical estimate. The calculator compares scenarios and shows which missing details could change the result.
+An offline calculator for missed Zakat al-Maal in English, French and Arabic. Enter actual due dates when known, or use approximate dates, remembered balances and significant financial events to reconstruct a historical estimate. Taharri compares scenarios and shows which missing details could change the result.
 
 ## Run locally
 
@@ -22,14 +22,16 @@ For offline use, open `dist/index.html` directly in a modern browser. It include
 
 ## Use the calculator
 
-1. Enter when savings first reached Nisab. Use an exact Gregorian or civil Hijri date, a month, a year, or a date range. An optional preferred date replaces the working midpoint. Choose known due dates if you can identify the obligations in the review period.
+1. Choose one calculation currency, then enter when savings first reached Nisab. Use an exact Gregorian or civil Hijri date, a month, a year, or a date range. An optional preferred date replaces the working midpoint. Choose known due dates if you can identify the obligations in the review period.
 2. Enter known savings and any relevant drops or recoveries. Open **Reconstruct missing balances** to add remembered amounts, periodic savings, major events, or period ranges. Review the proposed annual values and accept, edit, or leave them unknown. A separate acquisition generally has its own Hawl.
 3. Record confirmed and possible Zakat payments separately from voluntary charity. Use an approximate amount or date range where needed. Review the historical price source or supply a dated quote.
 4. Review the amount by assessment date, compare scenarios, and check the sensitivity ranking for useful follow-up questions. A partial result contains only assessed dates. Use **Print report** or **Export save** to keep a copy.
 
 Open **Advanced calculation** for classified assets and fine grams, independent pools, detailed evidence, historical payment allocation, and conditional bounds. An unavailable upper limit means the model did not establish a finite ceiling. [Fiqh](docs/FIQH.md) · [Mathematics](docs/MATHEMATICS.md) · [Limitations](docs/LIMITATIONS.md)
 
-The existing transaction CSV tools remain available in Advanced calculation. Comprehensive bank statement import is deferred to V3.
+Annual estimates support EUR, USD, GBP, CAD and CHF where historical valuation is available. Start a new calculation to change the currency of an existing ledger. Advanced calculation uses EUR and fine metal grams. SAR, AED and MAD have no validated bundled series. [Coverage and source details](data/SOURCES.md)
+
+Transaction CSV tools are available in Advanced calculation. Comprehensive bank statement import is deferred to a future release.
 
 ### Local CSV inputs
 
@@ -38,9 +40,9 @@ The existing transaction CSV tools remain available in Advanced calculation. Com
 
 ## Privacy and reproducibility
 
-Financial inputs live in browser memory. Only the theme preference is retained by the application between sessions. **Clear session** deletes live financial data. Downloaded JSON and printed reports contain financial information and are under your control. No account, telemetry, runtime CDN, or network API is required.
+Financial inputs live in browser memory. Language, theme and motion are the locally retained preferences. **Clear session** deletes live financial data. Downloaded JSON and printed reports contain financial information and are under your control. The calculator, fonts and built-in data work offline.
 
-V2.2 uses the version-2 save envelope with optional fields for date windows, reconstruction choices and reviews, remembered balances, events, and custom scenarios. Existing V2 and V2.1 saves still open in their applicable workflows. V2.1 year-only starts keep their previous working day as an explicit preference. Keep the original standalone HTML and any separately loaded public snapshots with a save. Previous ECB and NBU snapshots can also be loaded locally from repository history. [Architecture and persistence](docs/ARCHITECTURE.md) · [Snapshot retention](data/SOURCES.md)
+V3 reads V2, V2.1 and V2.2 saves in their applicable workflows. Older annual saves retain their EUR denomination. V2.1 year-only starts keep their previous working day as an explicit preference. Keep the original standalone HTML and any separately loaded public snapshots with a save. Previous ECB and NBU snapshots can also be loaded locally from repository history. [Architecture and persistence](docs/ARCHITECTURE.md) · [Snapshot retention](data/SOURCES.md)
 
 ## Validate
 
