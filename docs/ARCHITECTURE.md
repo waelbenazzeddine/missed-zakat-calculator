@@ -1,0 +1,11 @@
+# Architecture
+
+The browser workflow uses typed DOM construction rather than HTML interpolation. `src/schema.ts` defines the validated versioned save. `src/storage.ts` handles local files and migration, while `src/csv.ts` handles recognized local transaction and price CSV formats. Imported text is rendered as text nodes. A four-megabyte file limit and schema checks apply before an import changes the session.
+
+`src/engine.ts` takes the save model and an explicit market snapshot, then returns serializable results that include bigint amounts. It does not access the DOM, today's date or local storage. `src/evidence.ts` constrains wealth, `src/market.ts` interprets observations, `src/payments.ts` allocates recorded credit, `src/calendar.ts` implements civil days and tabular Hijri anniversaries, and `src/quantity.ts` provides arithmetic and outward display rounding. The browser runs the engine in a bundled worker with no network access. The same engine is tested directly in Vitest.
+
+`prepare_data.py` downloads only the public ECB series using the system TLS trust store and writes a single validated generated JSON file under `data/processed`. Vite includes the snapshot through `src/dataset.ts`. Refreshing a snapshot is independent of working with personal inputs. The scheduled job makes a candidate artifact available for review.
+
+The production build inlines the CSS and JavaScript into one HTML file, and hashes both under a content security policy that forbids network connections. The only locally persisted setting is color theme. User records are held in memory and leave it only through deliberate actions such as saving a JSON file or printing. The optional finance documentation links are navigation links.
+
+The saved data includes the policy variant, civil calendar and offsets, period, uncertainty inputs, manually supplied prices, payment ledger and exchange snapshot ID. An import can still display inputs when the original snapshot is unavailable. Recalculation with a new snapshot requires explicit selection. Archiving the standalone file with its save preserves the software version and snapshot together. See [flow reconstruction and bound proof](MATHEMATICS.md) and [input limitations](LIMITATIONS.md).
